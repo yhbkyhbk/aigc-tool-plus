@@ -1,11 +1,11 @@
 ---
 name: openstoryline-install
-description: Install, configure, and start FireRed-OpenStoryline from source on a local machine. Use when a user asks to set up OpenStoryline, troubleshoot installation, download required resources, fill config.toml API keys, or launch the MCP and web services, as well as Chinese requests like “安装 OpenStoryline”, “配置 OpenStoryline”, “启动 OpenStoryline”, “把 OpenStoryline 跑起来”, “修复 OpenStoryline 安装问题”, or “排查 OpenStoryline 启动失败”.
+description: Install, configure, and start aigc-tool-plus from source on a local machine. Use when a user asks to set up aigc-tool-plus, troubleshoot installation, download required resources, fill config.toml API keys, or launch the MCP and web services, as well as Chinese requests like “安装 aigc-tool-plus”, “配置 aigc-tool-plus”, “启动 aigc-tool-plus”, “把 aigc-tool-plus 跑起来”, “修复 aigc-tool-plus 安装问题”, or “排查 aigc-tool-plus 启动失败”.
 ---
 
-# OpenStoryline Install
+# aigc-tool-plus Install
 
-Use this skill when the task is to install or repair a local source checkout of FireRed-OpenStoryline.
+Use this skill when the task is to install or repair a local source checkout of aigc-tool-plus.
 
 Keep the workflow deterministic:
 
@@ -102,7 +102,7 @@ Notes:
 
 ## Configuration
 
-Before starting the app, update config.toml.
+Configure LLM and VLM in the web workspace or set server defaults in `config.toml`. Use the options below when configuring an environment intended for scripted access.
 
 You can use scripts/update_config.py.
 
@@ -153,7 +153,7 @@ PYTHONPATH=src .venv/bin/python -m open_storyline.mcp.server
 In a second shell:
 
 ```bash
-PYTHONPATH=src .venv/bin/python -m uvicorn agent_fastapi:app --host 127.0.0.1 --port 8005
+PYTHONPATH=src .venv/bin/python -m uvicorn agent_fastapi:app --host 127.0.0.1 --port 7860
 ```
 
 ## Expected Outputs
@@ -162,7 +162,7 @@ After a successful install:
 
 - `.venv/` exists
 - MCP listens on the configured local port (commonly `127.0.0.1:8001`)
-- Web listens on the configured web port (commonly `127.0.0.1:8005`, though `run.sh` defaults may differ)
+- Web listens on the configured web port (commonly `127.0.0.1:7860)
 
 ## Common Problems
 

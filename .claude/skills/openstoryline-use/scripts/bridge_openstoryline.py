@@ -111,8 +111,8 @@ async def chat_once(
 
 
 def parse_args() -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="OpenStoryline WS bridge.")
-    p.add_argument("--base-url", default="http://127.0.0.1:8005", help="OpenStoryline base url")
+    p = argparse.ArgumentParser(description="aigc-tool-plus WebSocket bridge.")
+    p.add_argument("--base-url", default="http://127.0.0.1:7860", help="aigc-tool-plus base URL")
     p.add_argument("--session-id", default=None, help="Existing session_id. If omitted, create one automatically.")
     p.add_argument("--prompt", default=None, help="Prompt for this turn. If omitted, read from stdin.")
     p.add_argument("--lang", default=None, choices=["zh", "en"], help="Optional language override.")

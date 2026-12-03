@@ -24,7 +24,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 RUN chmod +x download.sh
 RUN ./download.sh
 
-# 暴露 HF Space 默认端口
+# 网页服务端口
 EXPOSE 7860
 
 # 启动命令

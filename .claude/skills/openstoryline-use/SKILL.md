@@ -1,12 +1,12 @@
 ---
 name: openstoryline-use
-description: Use this skill when OpenStoryline is already installed and the user wants to start the local MCP/Web services, create or continue a session, send editing instructions, perform multi-turn re-editing, and verify rendered video outputs, as well as Chinese requests like “启动 OpenStoryline”, “把 OpenStoryline 跑起来”, “用 OpenStoryline 剪视频”.
+description: Use this skill when aigc-tool-plus is already installed and the user wants to start the local MCP/Web services, create or continue a session, send editing instructions, perform multi-turn re-editing, and verify rendered video outputs, as well as Chinese requests like “启动 aigc-tool-plus”, “把 aigc-tool-plus 跑起来”, “用 aigc-tool-plus 剪视频”.
 ---
 
-# OpenStoryline Usage Skill
+# aigc-tool-plus Usage Skill
 
-你负责在“已安装完成”的前提下，执行 OpenStoryline 的实际剪辑流程。
-OpenStoryline 是一个剪辑 Agent，用户可使用自己的素材，通过自然语言对话的方式剪辑视频。内置素材搜索、内容理解、生成字幕、文字转语音等功能，用户可以多次提出具体的剪辑/修改意见。
+你负责在“已安装完成”的前提下，执行 aigc-tool-plus 的实际剪辑流程。
+aigc-tool-plus 是一个剪辑 Agent，用户可使用自己的素材，通过自然语言对话的方式剪辑视频。内置素材搜索、内容理解、生成字幕、文字转语音等功能，用户可以多次提出具体的剪辑/修改意见。
 
 目标是：使用已有脚本，稳定地完成一次从启动服务到产出视频的闭环；并且支持在同一个 `session_id` 上继续对话、二次编辑、重新生成新视频。
 
@@ -58,7 +58,7 @@ OpenStoryline 是一个剪辑 Agent，用户可使用自己的素材，通过自
 对于以下两类命令：
 
 - `PYTHONPATH=src python -m open_storyline.mcp.server`
-- `uvicorn agent_fastapi:app --host 127.0.0.1 --port 8005`
+- `uvicorn agent_fastapi:app --host 127.0.0.1 --port 7860`
 
 必须按“长驻进程”处理：
 
@@ -92,10 +92,10 @@ OpenStoryline 是一个剪辑 Agent，用户可使用自己的素材，通过自
 
 ### 0) 确认仓库根目录
 
-后续命令中的 `<repo-root>` 指向 OpenStoryline 仓库根目录，例如：
+后续命令中的 `<repo-root>` 指向 aigc-tool-plus 仓库根目录，例如：
 
 ```bash
-/Users/yourname/Desktop/code/Openstoryline/FireRed-Openstoryline
+~/projects/aigc-tool-plus
 ```
 
 所有命令都默认在这个目录下执行，并先激活环境。
@@ -187,7 +187,7 @@ Uvicorn running on http://127.0.0.1:8001
 
 macOS/Linux:
 ```bash
-cd <repo-root> && source .venv/bin/activate && uvicorn agent_fastapi:app --host 127.0.0.1 --port 8005
+cd <repo-root> && source .venv/bin/activate && uvicorn agent_fastapi:app --host 127.0.0.1 --port 7860
 ```
 
 出现以下日志即成功：
@@ -196,7 +196,7 @@ cd <repo-root> && source .venv/bin/activate && uvicorn agent_fastapi:app --host 
 INFO:     Started server process [PID]
 INFO:     Waiting for application startup.
 INFO:     Application startup complete.
-INFO:     Uvicorn running on http://127.0.0.1:8005 (Press CTRL+C to quit)
+INFO:     Uvicorn running on http://127.0.0.1:7860 (Press CTRL+C to quit)
 ```
 
 ---
@@ -205,7 +205,7 @@ INFO:     Uvicorn running on http://127.0.0.1:8005 (Press CTRL+C to quit)
 
 注意把地址替换为上一步启动 Web 服务时的真实地址。
 ```bash
-curl -s -X POST "http://127.0.0.1:8005/api/sessions"
+curl -s -X POST "http://127.0.0.1:7860/api/sessions"
 ```
 这一步会创建一个剪辑会话，拿到一个`session_id`，**非常重要**！只要 Web 服务还活着，你就可以拿着这个`session_id`进行上传素材、多轮对话，务必保留。
 
@@ -213,7 +213,7 @@ curl -s -X POST "http://127.0.0.1:8005/api/sessions"
 
 #### 方案1：
 ```bash
-curl -s -X POST "http://127.0.0.1:8005/api/sessions/{session_id}/media" -F "files=@/absolute/path/input.mp4"
+curl -s -X POST "http://127.0.0.1:7860/api/sessions/{session_id}/media" -F "files=@/absolute/path/input.mp4"
 ```
 
 #### 方案2：对于大文件，建议直接走本地copy
@@ -233,7 +233,7 @@ cp path/to/source.mp4 <repo-root>/outputs/{session_id}/media
 ```bash
 cd <repo-root> && source .venv/bin/activate && python <skills-root>/scripts/bridge_openstoryline.py \
   --session-id <session_id> \
-  --base-url http://127.0.0.1:8005 \
+  --base-url http://127.0.0.1:7860 \
   --prompt "剪一个小红书风格视频" \
   --lang "zh"
 ```
@@ -260,7 +260,7 @@ cd <repo-root> && source .venv/bin/activate && python <skills-root>/scripts/brid
 
 ```bash
 cd <repo-root> && source .venv/bin/activate && python <skills-root>/scripts/bridge_openstoryline.py \
-  --base-url http://127.0.0.1:8005 \
+  --base-url http://127.0.0.1:7860 \
   --session-id <上一步session_id> \
   --prompt "开始剪辑"
 ```
@@ -269,7 +269,7 @@ cd <repo-root> && source .venv/bin/activate && python <skills-root>/scripts/brid
 
 ```bash
 cd <repo-root> && source .venv/bin/activate && python <skills-root>/scripts/bridge_openstoryline.py \
-  --base-url http://127.0.0.1:8005 \
+  --base-url http://127.0.0.1:7860 \
   --session-id <上一步session_id> \
   --prompt "使用欢快的BGM"
 ```
@@ -320,7 +320,7 @@ cd <repo-root> && source .venv/bin/activate && python <skills-root>/scripts/feis
 
 ```bash
 cd <repo-root> && source .venv/bin/activate && python <skills-root>/scripts/bridge_openstoryline.py \
-  --base-url http://127.0.0.1:8005 \
+  --base-url http://127.0.0.1:7860 \
   --session-id <session_id> \
   --prompt "帮我把文案换成更欢乐、更有活力的风格"
 ```

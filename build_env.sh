@@ -27,7 +27,7 @@ print_info() {
 # 打印标题 | Print Title
 echo ""
 echo "╔════════════════════════════════════════════════════════════════╗"
-echo "║    Storyline 项目依赖安装脚本 | Dependency Installation       ║"
+echo "║    aigc-tool-plus 依赖安装脚本 | Dependency Installation       ║"
 echo "║    使用 conda activate storyline 激活环境后运行                ║"
 echo "╚════════════════════════════════════════════════════════════════╝"
 echo ""
