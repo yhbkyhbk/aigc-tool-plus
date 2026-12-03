@@ -218,8 +218,9 @@ class BaseNode(ABC):
         if save:
             artifact_save_path = (self.server_cache_dir / user_info['session_id'] / user_info['artifact_id']).with_suffix(".json")
             artifact_save_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(artifact_save_path, 'w') as f:
-                json.dump(loaded_input, f, indent=2, ensure_ascii=False)
+            artifact_save_path.write_text(
+                json.dumps(loaded_input, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
         loaded_input.update(kwargs)
         return loaded_input
 

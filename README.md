@@ -1,3 +1,7 @@
+# aigc-tool-plus
+
+A customized edition of [FireRed-OpenStoryline](https://github.com/FireRedTeam/FireRed-OpenStoryline) with a project workspace, folder-based media import, configurable model services, and improvements to the AI editing workflow.
+
 <div align="center">
   <a href="#gh-light-mode-only">
     <img
@@ -66,6 +70,35 @@
 <p align="center">
   <img src="https://raw.githubusercontent.com/FireRedTeam/fireredteam.github.io/main/demos/firered_openstoryline/pics/structure.jpg" alt="openstoryline architecture" width="800">
 </p>
+
+### Editing Workflow
+
+The diagram shows how editing nodes connect. The workflow runs the nodes needed for the footage and editing request.
+
+```mermaid
+flowchart TD
+    search["Search for media"] -.-> load["Load media"]
+    load --> split["Split into shots"]
+    split --> understand["Analyze footage"]
+    understand -.-> template["Recommend a script template"]
+    understand --> filter["Filter clips"]
+    filter --> group["Group clips"]
+    group --> script["Write the script"]
+    script --> voice["Generate voiceover"]
+    script --> music["Select background music"]
+    voice --> music
+    script --> text["Recommend subtitle styles"]
+    music --> transition["Recommend transitions"]
+    group --> timeline["Build the timeline"]
+    script --> timeline
+    voice --> timeline
+    music --> timeline
+    timeline --> render["Render the video"]
+    text --> render
+    transition --> render
+```
+
+[Node inputs and outputs](web/node_map/workflow.json)
 
 ## ✨ Demo
 <table align="center">

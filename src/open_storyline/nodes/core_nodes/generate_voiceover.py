@@ -3,11 +3,13 @@ import asyncio
 import base64
 import time
 import uuid
+import wave
 import binascii
 import json
 import librosa
 from pathlib import Path
 from typing import Any, Dict, Optional, Callable, Union
+from urllib.parse import urlsplit
 
 import requests
 
@@ -39,6 +41,8 @@ class GenerateVoiceoverNode(BaseNode):
         "bytedance": "_tts_bytedance_sync",
         "minimax": "_tts_minimax_sync",
         "302": "_tts_302_sync",
+        "openai": "_tts_openai_sync",
+        "bytedance_v3": "_tts_bytedance_v3_sync",
     }
 
     _DEFAULT_PROVIDER = "minimax"
@@ -63,6 +67,10 @@ class GenerateVoiceoverNode(BaseNode):
             node_state.node_summary.info_for_user("未找到可生成配音的tts提供商，使用默认")
             provider_name = self._DEFAULT_PROVIDER
 
+        configured_by_url = provider_name == "auto"
+        if configured_by_url:
+            provider_name, speech_url = self._resolve_speech_url(inputs["base_url"])
+
         handler = self._get_provider_handler(provider_name)
         node_state.node_summary.info_for_user(f"TTS 服务：{provider_name}")
 
@@ -75,22 +83,24 @@ class GenerateVoiceoverNode(BaseNode):
         output_dir = self.server_cache_dir / str(session_id) / str(artifact_id)
         output_dir.mkdir(parents=True, exist_ok=True)
 
-        # 4) Deduce which key fields this provider needs from config, and get values from inputs
-        #    If user/config keys are incomplete, fallback to 302 and use 302 key from environment variables
-        try:
-            provider_cfg = self._get_provider_cfg(provider_name)
-            secrets = self._resolve_provider_secrets(provider_name, provider_cfg, inputs, node_state)
-        except ValueError as e:
-            if provider_name == self._DEFAULT_PROVIDER:
-                raise
-            node_state.node_summary.info_for_user(
-                f"Key/config for provider={provider_name} is incomplete, automatically falling back to {self._DEFAULT_PROVIDER} (using environment variable key): {e}"
-            )
-            provider_name = self._DEFAULT_PROVIDER
-            handler = self._get_provider_handler(provider_name)
-            provider_cfg = self._get_provider_cfg(provider_name)
-            secrets = self._resolve_provider_secrets(provider_name, provider_cfg, inputs, node_state)
-            node_state.node_summary.info_for_user(f"TTS service fallback to: {provider_name}")
+        if configured_by_url:
+            provider_cfg = {}
+            secrets = {"api_key": inputs["api_key"], "base_url": speech_url}
+        else:
+            try:
+                provider_cfg = self._get_provider_cfg(provider_name)
+                secrets = self._resolve_provider_secrets(provider_name, provider_cfg, inputs, node_state)
+            except ValueError as e:
+                if provider_name == self._DEFAULT_PROVIDER:
+                    raise
+                node_state.node_summary.info_for_user(
+                    f"Key/config for provider={provider_name} is incomplete, automatically falling back to {self._DEFAULT_PROVIDER} (using environment variable key): {e}"
+                )
+                provider_name = self._DEFAULT_PROVIDER
+                handler = self._get_provider_handler(provider_name)
+                provider_cfg = self._get_provider_cfg(provider_name)
+                secrets = self._resolve_provider_secrets(provider_name, provider_cfg, inputs, node_state)
+                node_state.node_summary.info_for_user(f"TTS service fallback to: {provider_name}")
 
         # 5) Generate parameter dict from provider parameter schema + user_request via LLM
         provider_param_schema = self._load_provider_param_schema(provider_name)
@@ -102,8 +112,16 @@ class GenerateVoiceoverNode(BaseNode):
             provider_param_schema=provider_param_schema,
         )
 
+        if configured_by_url:
+            tts_params["model"] = inputs["model_name"]
+        elif provider_name == inputs.get("provider"):
+            if provider_name in ("minimax", "302") and inputs.get("model_name"):
+                tts_params["model"] = inputs["model_name"]
+            elif provider_name == "bytedance" and inputs.get("voice_type"):
+                tts_params["voice_type"] = inputs["voice_type"]
+
         if tts_params:
-            node_state.node_summary.info_for_user(f"TTS parameters (LLM parsed): {json.dumps(tts_params, ensure_ascii=False)}")
+            node_state.node_summary.info_for_user(f"TTS parameters: {json.dumps(tts_params, ensure_ascii=False)}")
         else:
             node_state.node_summary.info_for_user("TTS parameters: No valid parameters parsed from user_request, using default/server default values")
 
@@ -154,6 +172,30 @@ class GenerateVoiceoverNode(BaseNode):
     # ---------------------------------------------------------------------
     # Provider dispatch / config helpers
     # ---------------------------------------------------------------------
+
+    @staticmethod
+    def _resolve_speech_url(base_url: str) -> tuple[str, str]:
+        url = base_url.rstrip("/")
+        parts = urlsplit(url)
+        if parts.path.endswith("/302/audio/speech"):
+            return "302", url
+        if parts.path.endswith("/audio/speech"):
+            return "openai", url
+        if parts.path.endswith("/v1/t2a_v2"):
+            return "minimax", url
+        if parts.path.endswith(("/api/v3/tts/unidirectional", "/api/v3/tts/unidirectional/sse", "/api/v3/plan/tts/unidirectional")):
+            return "bytedance_v3", url
+        if parts.hostname == "api.302.ai":
+            return "302", url + "/302/audio/speech"
+        if parts.hostname in {"api.minimax.chat", "api.minimaxi.com", "api.minimax.io", "api-uw.minimax.io"}:
+            return "minimax", url.removesuffix("/v1") + "/v1/t2a_v2"
+        if parts.hostname == "openspeech.bytedance.com" and parts.path in ("", "/api/v3"):
+            return "bytedance_v3", url.removesuffix("/api/v3") + "/api/v3/tts/unidirectional"
+        if parts.hostname == "openspeech.bytedance.com" or parts.path.endswith("/api/v1/tts"):
+            raise ValueError("请填写支持 API 密钥鉴权的豆包语音 V3 HTTP 接口地址。")
+
+        speech_base = url if parts.path else url + "/v1"
+        return "openai", speech_base + "/audio/speech"
 
     def _get_provider_handler(self, provider_name: str) -> Callable[..., None]:
         if provider_name is None or provider_name == "":
@@ -620,7 +662,7 @@ class GenerateVoiceoverNode(BaseNode):
         provider_cfg: Dict[str, Any],
     ) -> None:
         base_url = (secrets.get("base_url") or "https://api.302.ai").rstrip("/")
-        api_url = base_url + "/302/audio/speech"
+        api_url = base_url if base_url.endswith("/302/audio/speech") else base_url + "/302/audio/speech"
 
         api_key = secrets.get("api_key") or secrets.get("token") or secrets.get("access_token")
         if not api_key:
@@ -649,3 +691,76 @@ class GenerateVoiceoverNode(BaseNode):
         if not resp.ok:
             raise RuntimeError(f"302 tts http {resp.status_code}: {resp.text}")
         wav_path.write_bytes(resp.content)
+
+    def _tts_openai_sync(
+        self,
+        *,
+        text: str,
+        wav_path: Path,
+        secrets: Dict[str, Any],
+        tts_params: Dict[str, Any],
+        provider_cfg: Dict[str, Any],
+    ) -> None:
+        response = requests.post(
+            secrets["base_url"],
+            headers={"Authorization": f"Bearer {secrets['api_key']}"},
+            json={
+                "model": tts_params["model"],
+                "input": text,
+                "voice": "alloy",
+                "response_format": "wav",
+            },
+            timeout=120,
+        )
+        response.raise_for_status()
+        wav_path.write_bytes(response.content)
+
+    def _tts_bytedance_v3_sync(
+        self,
+        *,
+        text: str,
+        wav_path: Path,
+        secrets: Dict[str, Any],
+        tts_params: Dict[str, Any],
+        provider_cfg: Dict[str, Any],
+    ) -> None:
+        sample_rate = 24000
+        headers = {
+            "X-Api-Key": secrets["api_key"],
+            "X-Api-Resource-Id": tts_params["model"].removeprefix("doubao-"),
+            "X-Api-Request-Id": str(uuid.uuid4()),
+        }
+        pcm = bytearray()
+        finished = False
+        with requests.post(
+            secrets["base_url"],
+            headers=headers,
+            json={"req_params": {
+                "text": text,
+                "speaker": "zh_female_vv_uranus_bigtts",
+                "audio_params": {"format": "pcm", "sample_rate": sample_rate},
+            }},
+            stream=True,
+            timeout=120,
+        ) as response:
+            response.raise_for_status()
+            for line in response.iter_lines():
+                if line.startswith(b"data:"):
+                    line = line[5:].strip()
+                if not line or line.startswith((b":", b"event:", b"id:", b"retry:")):
+                    continue
+                event = json.loads(line)
+                code = event.get("code")
+                if code == 20000000:
+                    finished = True
+                    break
+                if code != 0:
+                    raise RuntimeError(f"豆包语音合成失败（{code}）{event.get('message', '')}")
+                if event.get("data"):
+                    pcm.extend(base64.b64decode(event["data"]))
+
+        if not finished or not pcm:
+            raise RuntimeError("豆包语音未返回完整音频。")
+        with wave.open(str(wav_path), "wb") as wav:
+            wav.setparams((1, 2, sample_rate, 0, "NONE", "not compressed"))
+            wav.writeframes(pcm)

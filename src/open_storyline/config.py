@@ -93,6 +93,7 @@ class LLMConfig(ConfigBaseModel):
     model: str
     base_url: str
     api_key: str
+    api_key_env: Optional[str] = None
     timeout: float = 30.0
     temperature: Optional[float] = None
     max_retries: int = 2
@@ -102,9 +103,15 @@ class VLMConfig(ConfigBaseModel):
     model: str
     base_url: str
     api_key: str
+    api_key_env: Optional[str] = None
     timeout: float = 20.0
     temperature: Optional[float] = None
     max_retries: int = 2
+
+
+def read_model_api_key_env(cfg: LLMConfig | VLMConfig) -> str:
+    name = getattr(cfg, "api_key_env", None)
+    return os.getenv(name, "").strip() if name else ""
 
 
 class MCPConfig(ConfigBaseModel):

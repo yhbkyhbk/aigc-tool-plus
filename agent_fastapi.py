@@ -17,6 +17,7 @@ from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple, Set
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 from starlette.websockets import WebSocketState, WebSocketDisconnect
 try:
     import tomllib          # Python 3.11+ # type: ignore
@@ -45,14 +46,14 @@ SRC_DIR = os.path.join(ROOT_DIR, "src")
 if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
-from open_storyline.agent import build_agent, ClientContext
+from open_storyline.agent import build_agent, ClientContext, ModelAuthenticationError
 from open_storyline.utils.prompts import get_prompt
 from open_storyline.utils.media_handler import scan_media_dir
 from open_storyline.utils.ai_transition_cancel import (
     clear_ai_transition_cancelled,
     set_ai_transition_cancelled,
 )
-from open_storyline.config import load_settings, default_config_path
+from open_storyline.config import load_settings, default_config_path, read_model_api_key_env
 from open_storyline.config import Settings
 from open_storyline.storage.agent_memory import ArtifactStore
 from open_storyline.mcp.hooks.node_interceptors import ToolInterceptor
@@ -131,7 +132,7 @@ def _resolve_builtin_model_override(kind: str, cfg_block: Any) -> Tuple[Optional
 
     model = _s(getattr(cfg_block, "model", None))
     base_url = _norm_url(getattr(cfg_block, "base_url", None))
-    api_key = _s(getattr(cfg_block, "api_key", None))
+    api_key = _s(getattr(cfg_block, "api_key", None)) or read_model_api_key_env(cfg_block)
 
     config_complete = bool(model and base_url and api_key)
 
@@ -186,7 +187,21 @@ def _parse_provider_runtime_config(service_cfg: Any, key_name: str) -> Dict[str,
 
     provider = _s(cfg.get("provider")).lower()
     if not provider:
-        return {}
+        fields = {
+            "model_name": _s(cfg.get("model")),
+            "base_url": _norm_url(cfg.get("base_url")),
+            "api_key": _s(cfg.get("api_key")),
+        }
+        if not any(fields.values()):
+            return {}
+        label = "TTS 配音" if key_name == "tts" else "AI 转场"
+        if not all(fields.values()):
+            raise ValueError(f"请填写 {label} 的模型名称、接口地址和 API 密钥。")
+        url = urlsplit(fields["base_url"])
+        if (url.scheme not in ("http", "https") or not url.hostname or
+                url.username is not None or url.query or url.fragment):
+            raise ValueError(f"{label} 需要有效的 HTTP 或 HTTPS 接口地址。")
+        return {"provider": "auto", "auto": fields}
 
     provider_block = cfg.get(provider)
     if not isinstance(provider_block, dict):
@@ -229,9 +244,9 @@ def _parse_service_config(service_cfg: Any) -> Tuple[
             api_key = _s(m.get("api_key"))
 
             if not (model and base_url and api_key):
-                return None, f"自定义 {label.upper()} 配置不完整：请填写 model/base_url/api_key"
+                return None, f"{label.upper()} 配置不完整，请填写模型名称、接口地址和 API 密钥。"
             if not (base_url.startswith("http://") or base_url.startswith("https://")):
-                return None, f"自定义 {label.upper()} 的 base_url 必须以 http(s) 开头"
+                return None, f"{label.upper()} 的接口地址须以 http:// 或 https:// 开头。"
             return {"model": model, "base_url": base_url, "api_key": api_key}, None
 
         custom_llm, err1 = _pick(custom_models.get("llm"), "llm")
@@ -243,8 +258,11 @@ def _parse_service_config(service_cfg: Any) -> Tuple[
             return None, None, {}, {}, {}, err2
 
     # ---- provider runtime config ----
-    tts_cfg = _parse_provider_runtime_config(service_cfg, "tts")
-    ai_transition_cfg = _parse_provider_runtime_config(service_cfg, "ai_transition")
+    try:
+        tts_cfg = _parse_provider_runtime_config(service_cfg, "tts")
+        ai_transition_cfg = _parse_provider_runtime_config(service_cfg, "ai_transition")
+    except ValueError as exc:
+        return None, None, {}, {}, {}, str(exc)
 
     # ---- pexels ----
     pexels_cfg: Dict[str, Any] = {}
@@ -879,8 +897,8 @@ UPLOAD_COST_BYTES = _env_int("RATE_LIMIT_UPLOAD_COST_BYTES", 10 * 1024 * 1024)  
 
 # 素材个数控制：会话内上线+上传上限
 MAX_UPLOAD_FILES_PER_REQUEST = _env_int("MAX_UPLOAD_FILES_PER_REQUEST", 30)          # 单次请求最多文件数
-MAX_MEDIA_PER_SESSION = _env_int("MAX_MEDIA_PER_SESSION", 30)                    # 每个 session 总素材上限（pending + 已用）
-MAX_PENDING_MEDIA_PER_SESSION = _env_int("MAX_PENDING_MEDIA_PER_SESSION", 30)     # 每个 session pending 素材上限（UI 友好）
+MAX_MEDIA_PER_SESSION = _env_int("MAX_MEDIA_PER_SESSION", 100)                   # 每个 session 总素材上限（pending + 已用）
+MAX_PENDING_MEDIA_PER_SESSION = _env_int("MAX_PENDING_MEDIA_PER_SESSION", 100)    # 每个 session 待发送素材上限
 
 HTTP_UPLOAD_MEDIA_COUNT_RPM   = _env_int("RATE_LIMIT_UPLOAD_MEDIA_COUNT_RPM", 50000)
 HTTP_UPLOAD_MEDIA_COUNT_BURST = _env_int("RATE_LIMIT_UPLOAD_MEDIA_COUNT_BURST", 1000)
@@ -1270,6 +1288,7 @@ class ChatSession:
         self.session_id = session_id
         self.cfg = cfg
         self.lang = "zh"
+        self.deleted = False
 
         default_llm = _peek_builtin_model_name("llm", self.cfg)
         default_vlm = _peek_builtin_model_name("vlm", self.cfg)
@@ -1573,6 +1592,8 @@ class ChatSession:
         }
 
     def save_state_atomic(self) -> None:
+        if self.deleted:
+            return
         path = self.state_file_path()
         os.makedirs(os.path.dirname(path), exist_ok=True)
         tmp = path + ".tmp"
@@ -1901,6 +1922,12 @@ class ChatSession:
             self.custom_llm_config = llm
         if vlm is not None:
             self.custom_vlm_config = vlm
+
+        if isinstance(service_cfg, dict) and service_cfg.get("use_server_service_defaults") is True:
+            self.tts_config = {}
+            self.ai_transition_config = {}
+            self.pexels_key_mode = "default"
+            self.pexels_custom_key = ""
 
         # tts 允许为空；非空才覆盖
         if isinstance(tts, dict) and tts:
@@ -2268,6 +2295,57 @@ class SessionStore:
             raise HTTPException(status_code=404, detail="session not found")
         return sess
 
+    async def delete(self, sid: str) -> None:
+        if not _is_valid_session_id_hex(sid):
+            raise HTTPException(status_code=404, detail="项目不存在")
+        sess = await self.get_or_404(sid)
+        if sess.chat_lock.locked() or sess.media_lock.locked():
+            raise HTTPException(status_code=409, detail="请等待剪辑或上传结束后再删除项目。")
+
+        async with sess.chat_lock, sess.media_lock, self._lock:
+            if sess.deleted:
+                return
+            sess._cleanup_stale_uploads_locked()
+            if sess.resumable_uploads or sess._direct_upload_reservations:
+                raise HTTPException(status_code=409, detail="请等待素材上传结束后再删除项目。")
+
+            roots = [
+                Path(self.cfg.project.outputs_dir).resolve(),
+                _ai_transition_cancel_cache_root(self.cfg).resolve(),
+            ]
+            if USE_SESSION_SUBDIR:
+                roots.append(Path(self.cfg.project.media_dir).resolve().parent)
+            targets: list[Path] = []
+            for root in dict.fromkeys(roots):
+                path = root / sid
+                if not path.exists() and not path.is_symlink():
+                    continue
+                if path.resolve() != path or not path.is_dir():
+                    raise HTTPException(status_code=409, detail="无法安全删除项目目录。")
+                targets.append(path)
+            # Rename all session directories before purging so a failed rename can be rolled back.
+            moved: list[tuple[Path, Path]] = []
+            try:
+                for path in targets:
+                    staged = path.with_name(f".deleted-{sid}-{uuid.uuid4().hex}")
+                    path.rename(staged)
+                    moved.append((path, staged))
+            except OSError as exc:
+                for original, staged in reversed(moved):
+                    try:
+                        staged.rename(original)
+                    except OSError:
+                        logger.exception("Failed to restore project directory %s", original)
+                raise HTTPException(status_code=409, detail="项目文件仍在使用，请稍后重试。") from exc
+            sess.deleted = True
+            self._sessions.pop(sid, None)
+
+        for _, staged in moved:
+            try:
+                await asyncio.to_thread(shutil.rmtree, staged)
+            except OSError:
+                logger.exception("Failed to purge deleted project directory %s", staged)
+
     async def save_session_state(self, sess: ChatSession) -> None:
         try:
             sess.save_state_atomic()
@@ -2527,6 +2605,13 @@ async def get_session(session_id: str):
     return JSONResponse(sess.snapshot())
 
 
+@api.delete("/sessions/{session_id}", status_code=204)
+async def delete_session(session_id: str):
+    store: SessionStore = app.state.sessions
+    await store.delete(session_id)
+    return Response(status_code=204)
+
+
 @api.post("/sessions/{session_id}/clear")
 async def clear_session_chat(session_id: str):
     store: SessionStore = app.state.sessions
@@ -2770,19 +2855,24 @@ async def complete_resumable_media_upload(session_id: str, upload_id: str):
         # 从索引移除（释放会话额度）
         async with sess.media_lock:
             u2 = sess.resumable_uploads.pop(upload_id, None)
+            if u2:
+                sess._direct_upload_reservations += 1
 
         if not u2:
             raise HTTPException(status_code=404, detail="upload_id not found")
 
-        meta = await sess.media_store.save_from_path(
-            u2.tmp_path,
-            store_filename=u2.store_filename,
-            display_name=u2.filename,
-        )
-
-        async with sess.media_lock:
-            sess.load_media[meta.id] = meta
-            sess.pending_media_ids.append(meta.id)
+        try:
+            meta = await sess.media_store.save_from_path(
+                u2.tmp_path,
+                store_filename=u2.store_filename,
+                display_name=u2.filename,
+            )
+            async with sess.media_lock:
+                sess.load_media[meta.id] = meta
+                sess.pending_media_ids.append(meta.id)
+        finally:
+            async with sess.media_lock:
+                sess._direct_upload_reservations -= 1
 
         await store.save_session_state(sess)
 
@@ -2974,6 +3064,20 @@ async def mcp_sink_context(sink_func):
 
 @app.websocket("/ws/sessions/{session_id}/chat")
 async def ws_chat(ws: WebSocket, session_id: str):
+    cfg = app.state.cfg
+    if cfg.llm.api_key_env or cfg.vlm.api_key_env:
+        host = ws.headers.get("host", "")
+        origin = ws.headers.get("origin")
+        try:
+            hostname = urlsplit(f"//{host}").hostname if host else None
+        except ValueError:
+            hostname = None
+        if hostname not in {"127.0.0.1", "localhost", "::1"} or (
+            origin is not None and origin not in {f"http://{host}", f"https://{host}"}
+        ):
+            await ws.close(code=1008)
+            return
+
     client_ip = _client_ip_from_ws(ws, RATE_LIMIT_TRUST_PROXY_HEADERS)
 
     ok, retry_after, _ = await RATE_LIMITER.allow(
@@ -3021,6 +3125,9 @@ async def ws_chat(ws: WebSocket, session_id: str):
         try:
             while True:
                 req = await ws.receive_json()
+                if sess.deleted:
+                    await ws.close(code=4404, reason="session deleted")
+                    return
                 if not isinstance(req, dict):
                     continue
 
@@ -3119,6 +3226,9 @@ async def ws_chat(ws: WebSocket, session_id: str):
                         attachment_ids = None
 
                     async with sess.chat_lock:
+                        if sess.deleted:
+                            await ws.close(code=4404, reason="session deleted")
+                            return
                         # 新 turn 开始：清掉上一次残留的 cancel 信号
                         sess.cancel_event.clear()
                         clear_ai_transition_cancelled(_ai_transition_cancel_cache_root(app.state.cfg), session_id)
@@ -3151,6 +3261,18 @@ async def ws_chat(ws: WebSocket, session_id: str):
                         # 0.1) 可能需要重建 agent（比如切换到 __custom__ 或者自定义配置变化）
                         try:
                             await sess.ensure_agent()
+                        except ModelAuthenticationError as e:
+                            model_key = sess.chat_model_key if e.role == "LLM" else sess.vlm_model_key
+                            if model_key == CUSTOM_MODEL_KEY:
+                                message = (
+                                    f"{e.role} 鉴权失败（HTTP {e.status}）。请在「模型与服务」的 {e.role} 栏核对"
+                                    " API 密钥和接口地址，并确认密钥具备模型调用权限。\n"
+                                    f"模型 {e.model}\n接口地址 {e.base_url}"
+                                )
+                            else:
+                                message = str(e)
+                            await ws_send(ws, "error", {"message": message})
+                            continue
                         except Exception as e:
                             await ws_send(ws, "error", {"message": f"{type(e).__name__}: {e}"})
                             logger.error(_format_exc(e))

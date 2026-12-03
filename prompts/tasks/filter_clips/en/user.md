@@ -1,15 +1,7 @@
-user request: {{user_request}}
+User request: {{user_request}}
 
-Based on user requirements, please determine whether to retain all of the following clips:
+Exclude at most {{max_removed}} clips. Decide which of these clips to exclude from the edit.
 {{clip_captions}}
 
-Output format as follows:
-Note: Only output the content in the following required formats. It is strictly prohibited to output any other content
-```json
-{
-  "results": [
-    {"clip_id": "clip_0001", "keep": true}
-    {"clip_id": "clip_0002", "keep": false}
-  ]
-}
-```
+Return only a JSON object in the format {"remove_clip_ids": []}.
+Fill the array with the IDs to exclude. Use an empty array if all clips should be kept.

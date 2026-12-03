@@ -5,7 +5,7 @@ from open_storyline.nodes.core_nodes.base_node import BaseNode, NodeMeta
 from open_storyline.nodes.node_state import NodeState
 from open_storyline.nodes.node_schema import GenerateScriptInput
 from src.open_storyline.utils.prompts import get_prompt
-from open_storyline.utils.parse_json import parse_json_dict
+from open_storyline.utils.parse_json import parse_json_dict, parse_json_list
 from open_storyline.utils.register import NODE_REGISTRY
 
 @NODE_REGISTRY.register()
@@ -45,7 +45,6 @@ class GenerateScriptNode(BaseNode):
         caption_lookup = _build_caption_lookup(clip_captions)
 
         group_ids: list[str] = [g.get("group_id","") for g in (groups or []) if g.get("group_id")]
-        group_ids_set = set(group_ids)
 
         if not group_ids:
             node_state.node_summary.info_for_user("no available group, cannot generate script")
@@ -73,43 +72,73 @@ class GenerateScriptNode(BaseNode):
                     })
 
                 custom_script = {"group_scripts": group_scripts, "title": custom_script.get('title', '')}
+                _report_script_ready(node_state, len(group_scripts))
                 return custom_script
             except Exception as e:
                 node_state.node_summary.info_for_llm(f"generate script failed: {type(e).__name__}: {e}")
                 node_state.node_summary.info_for_user("custom_script format is invalid, fallback to auto generation.")
 
-        groups_block = _build_groups_block_for_script(groups, duration_lookup, caption_lookup)
-
         system_prompt = get_prompt("generate_script.system", lang=node_state.lang)
+        is_chinese = node_state.lang == "zh"
         if not user_request or user_request == "":
             user_request = "No requirements"
-        user_prompt = get_prompt("generate_script.user", lang=node_state.lang, user_request=user_request, overall=overall, groups=groups_block)
 
-        raw = await llm.complete(
-            system_prompt=system_prompt,
-            user_prompt=user_prompt,
-            temperature=0.1,
-            top_p=0.9,
-            max_tokens=4096,
-            model_preferences=None,
-        )
         group_text_map: dict[str, str] = {}
         script_title = ""
-        try:
-            obj = parse_json_dict(raw)
-            group_text_map = _extract_group_text_map(obj, group_ids)
-            if isinstance(obj, dict):
-                script_title = str(obj.get("title", "") or "")
-        except Exception as e:
-            node_state.node_summary.info_for_llm(f"generate script failed: {type(e).__name__}: {e}")
-            group_text_map = {}
+        missing_ids = group_ids
+        max_attempts = 2
+        for attempt in range(1, max_attempts + 1):
+            missing_set = set(missing_ids)
+            remaining_groups = [g for g in groups if g.get("group_id") in missing_set]
+            groups_block = _build_groups_block_for_script(remaining_groups, duration_lookup, caption_lookup)
+            user_prompt = get_prompt(
+                "generate_script.user", lang=node_state.lang, user_request=user_request,
+                overall=overall, groups=groups_block,
+            )
+            if attempt > 1:
+                retry_instruction = (
+                    "前一次响应未包含以下分组的可用文案。只输出一个 JSON 对象，"
+                    "在 group_scripts 中逐一填写这些原始 group_id 及非空 raw_text："
+                    if is_chinese else
+                    "The previous response was missing usable scripts for these groups. "
+                    "Return only a JSON object with a group_scripts array, using the exact group_id "
+                    "and nonempty raw_text for each of: "
+                )
+                user_prompt += "\n\n" + retry_instruction + ", ".join(missing_ids)
+            raw = await llm.complete(
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                temperature=0.1,
+                top_p=0.9,
+                max_tokens=4096,
+                model_preferences=None,
+            )
+            try:
+                texts, title = _parse_script_response(raw, missing_ids)
+            except ValueError as exc:
+                node_state.node_summary.info_for_llm(f"Script response {attempt}/{max_attempts} failed: {exc}")
+                continue
+            group_text_map.update(texts)
+            script_title = script_title or title
+            missing_ids = [gid for gid in missing_ids if gid not in texts]
+            if not missing_ids:
+                break
+
+        if missing_ids:
+            missing = ", ".join(missing_ids)
+            message = (
+                f"模型尝试生成 {max_attempts} 次，仍缺少以下分组的可用文案：{missing}。"
+                if is_chinese else
+                f"No usable script text for {missing} after {max_attempts} attempts."
+            )
+            raise ValueError(message)
 
         group_scripts: list[dict[str, Any]] = []
         subtitle_index = 1
 
         for g in groups or []:
             gid = g.get("group_id", "")
-            if not gid or gid not in group_ids_set:
+            if not gid:
                 continue
 
             duration_sec = 0.0
@@ -117,9 +146,7 @@ class GenerateScriptNode(BaseNode):
                 duration_sec += float(duration_lookup.get(cid, 0.0))
             budget = _estimate_script_budget(duration_sec)
 
-            raw_text = (group_text_map.get(gid) or "").strip()
-            if not raw_text:
-                raise ValueError(f"LLM did not generate any content, please retry")
+            raw_text = group_text_map[gid]
             
             max_chars = budget.get("max_chars", 60)
             if len(raw_text.split()) > int(max_chars * 2.0):
@@ -139,10 +166,43 @@ class GenerateScriptNode(BaseNode):
                 }
             )
 
+        _report_script_ready(node_state, len(group_scripts))
         return {
             "group_scripts": group_scripts,
             "title": script_title,
         }
+
+
+def _report_script_ready(node_state: NodeState, count: int) -> None:
+    if not count:
+        return
+    message = (
+        f"已生成 {count} 段文案，可用于配音和时间线编排。"
+        if node_state.lang == "zh" else
+        f"Generated {count} script sections for voiceover and timeline planning."
+    )
+    node_state.node_summary.info_for_user(message)
+    node_state.node_summary.info_for_llm("Use read_node_history to read the generated script if needed.")
+
+
+def _parse_script_response(raw: str, group_ids: list[str]) -> tuple[dict[str, str], str]:
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError("Model returned an empty script response.")
+
+    try:
+        obj = parse_json_dict(raw)
+    except ValueError:
+        obj = {}
+    texts = _extract_group_text_map(obj, group_ids)
+    title = str(obj.get("title") or "").strip()
+    if texts:
+        return texts, title
+
+    texts = _extract_group_text_map(parse_json_list(raw), group_ids)
+    if not texts:
+        raise ValueError("The script response contains no matching group_id with nonempty text.")
+    return texts, title
+
 
 def _build_duration_lookup(clip_info: list[dict[str, Any]]) -> dict[str, float]:
     """

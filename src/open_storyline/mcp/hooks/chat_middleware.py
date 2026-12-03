@@ -9,7 +9,7 @@ from open_storyline.config import Settings
 
 from langgraph.types import Command
 from langchain.agents.middleware import wrap_tool_call, wrap_model_call
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 from langchain_mcp_adapters.interceptors import MCPToolCallRequest, MCPToolCallResult
 from langchain_mcp_adapters.callbacks import CallbackContext
@@ -219,6 +219,56 @@ async def on_progress(progress: float, total: float | None, message: str| None, 
             "total": total,
             "message": message,
         })
+
+@wrap_model_call
+async def finish_revised_timeline(request, handler):
+    completed_plans = 0
+    failed_renders = 0
+    for message in reversed(request.messages):
+        if isinstance(message, HumanMessage):
+            break
+        if not isinstance(message, ToolMessage):
+            continue
+        name = (message.name or "").removeprefix("storyline_")
+        if name not in {"plan_timeline", "plan_timeline_pro", "plan_timeline_ai_transition", "render_video"}:
+            continue
+        if message.status == "error" or message.additional_kwargs.get("isError") is True:
+            succeeded = False
+        else:
+            try:
+                result = ast.literal_eval(message.content) if isinstance(message.content, str) else None
+            except (ValueError, SyntaxError):
+                continue
+            if not isinstance(result, dict):
+                continue
+            succeeded = result.get("isError") is False
+        if name == "render_video":
+            if succeeded:
+                break
+            failed_renders += 1
+        elif succeeded:
+            completed_plans += 1
+
+    if completed_plans < 2:
+        return await handler(request)
+
+    tools = [
+        tool for tool in request.tools
+        if (getattr(tool, "name", "") or "").removeprefix("storyline_") == "render_video"
+    ] if failed_renders < 2 else []
+    instruction = (
+        "The timeline for this edit has already been revised. If the user requested a finished video, "
+        "render the latest timeline using the requested output and audio settings. "
+        "If the user only requested a timeline, or the latest timeline cannot satisfy a strict "
+        "requirement, report the actual result and any remaining limitation."
+        if tools else
+        "The revised timeline could not be rendered. Report the actionable error to the user and end this turn."
+    )
+    system = request.system_message.text if request.system_message else ""
+    return await handler(request.override(
+        tools=tools, system_message=SystemMessage(content=f"{system}\n\n{instruction}")
+    ))
+
 
 @wrap_tool_call
 async def handle_tool_errors(request, handler):

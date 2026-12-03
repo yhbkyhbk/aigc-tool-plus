@@ -9,7 +9,7 @@ from moviepy import VideoFileClip  # MoviePy 2.x standard import
 from open_storyline.utils.register import NODE_REGISTRY
 from open_storyline.utils.prompts import get_prompt
 from open_storyline.utils.ai_transition_cancel import is_ai_transition_cancelled
-from open_storyline.utils.ai_transition_client import VisionClientFactory
+from open_storyline.utils.ai_transition_client import BaseVisionClient, VisionClientFactory
 from open_storyline.nodes.core_nodes.base_node import BaseNode, NodeMeta
 from open_storyline.nodes.node_state import NodeState
 from open_storyline.nodes.node_schema import GenerateAITransitionInput
@@ -109,8 +109,12 @@ class GenerateAITransitionNode(BaseNode):
         clips = split_shots.get('clips', [])
 
         runtime_cfg = self._resolve_ai_transition_runtime_cfg(inputs)
-        provider = runtime_cfg["provider"]
-        api_key = runtime_cfg["api_key"]
+        client = VisionClientFactory.create(
+            provider=runtime_cfg["provider"],
+            api_key=runtime_cfg["api_key"],
+            base_url=runtime_cfg.get("base_url"),
+            cancel_checker=lambda: is_ai_transition_cancelled(self.server_cache_dir, node_state.session_id),
+        )
         model_name = runtime_cfg["model_name"]
         transition_duration = inputs.get("duration")
         resolution = inputs.get("resolution")
@@ -133,8 +137,7 @@ class GenerateAITransitionNode(BaseNode):
             "clip_map": clip_map,
             "node_state": node_state,
             "node_cache_dir": node_cache_dir,
-            "provider": provider,
-            "api_key": api_key,
+            "client": client,
             "model_name": model_name,
             "transition_duration": transition_duration,
             "resolution": resolution,
@@ -218,6 +221,8 @@ class GenerateAITransitionNode(BaseNode):
 
     def _resolve_ai_transition_runtime_cfg(self, inputs: Dict[str, Any]) -> Dict[str, Any]:
         provider = str(inputs.get("provider") or "").strip().lower() or "minimax"
+        if provider == "auto":
+            return {key: inputs[key] for key in ("provider", "api_key", "model_name", "base_url")}
         config_cfg = self._get_provider_cfg(provider)
 
         required_keys = list(config_cfg.keys())
@@ -245,8 +250,7 @@ class GenerateAITransitionNode(BaseNode):
         clip_map: Dict[str, Any],
         node_state: NodeState,
         node_cache_dir: Path,
-        provider: str,
-        api_key: str,
+        client: BaseVisionClient,
         model_name: str,
         transition_duration: Optional[int],
         resolution: Optional[str],
@@ -304,8 +308,7 @@ class GenerateAITransitionNode(BaseNode):
         self._raise_if_cancelled(node_state)
 
         gen_video_path, _, effective_duration = self._generate_video(
-            provider=provider,
-            api_key=api_key,
+            client=client,
             model_name=model_name,
             prompt=prompt,
             first_frame_data_url=encode_image_to_data_url(aligned_first_frame),
@@ -313,7 +316,6 @@ class GenerateAITransitionNode(BaseNode):
             duration=transition_duration,
             resolution=resolution,
             output_dir=node_cache_dir,
-            cancel_checker=lambda: is_ai_transition_cancelled(self.server_cache_dir, node_state.session_id),
         )
 
         with VideoFileClip(str(gen_video_path)) as generated_clip:
@@ -538,8 +540,7 @@ class GenerateAITransitionNode(BaseNode):
 
     def _generate_video(
         self,
-        provider,
-        api_key,
+        client: BaseVisionClient,
         model_name,
         prompt,
         first_frame_data_url,
@@ -547,13 +548,7 @@ class GenerateAITransitionNode(BaseNode):
         output_dir,
         duration=None,
         resolution=None,
-        cancel_checker=None,
     ) -> Tuple[str, Dict[str, Any], int]:
-        client = VisionClientFactory.create(
-            provider=provider,
-            api_key=api_key,
-            cancel_checker=cancel_checker,
-        )
         effective_duration = int(duration) if duration is not None else int(client.duration)
         
         gen_video_path, response = client.generate(

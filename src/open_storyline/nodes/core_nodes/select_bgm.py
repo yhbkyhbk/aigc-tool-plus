@@ -1,14 +1,15 @@
 from typing import Any, Dict
 from pathlib import Path
+import subprocess
 
 import numpy as np
-import random
 import librosa
 
 from open_storyline.nodes.core_nodes.base_node import BaseNode, NodeMeta
 from open_storyline.nodes.node_state import NodeState
 from open_storyline.nodes.node_schema import SelectBGMInput
 from open_storyline.utils.element_filter import ElementFilter
+from open_storyline.utils.ffmpeg_utils import resolve_ffmpeg_executable
 from open_storyline.utils.recall import StorylineRecall
 from src.open_storyline.utils.prompts import get_prompt
 from open_storyline.utils.parse_json import parse_json_dict
@@ -52,10 +53,14 @@ class SelectBGMNode(BaseNode):
             return {"bgm": {}}
 
         result = self.analyze_music_metrics(bgm_info=bgm_info, sr=cfg.select_bgm.sample_rate, hop_length=cfg.select_bgm.hop_length, frame_length=cfg.select_bgm.frame_length)
-        if result.get("path"):
-            node_state.node_summary.info_for_user(f"Successfully choose music", preview_urls = [result.get("path")])
-        else:
-            node_state.node_summary.info_for_user("Failed to choose music")
+        message = "已选好背景音乐。" if node_state.lang == "zh" else "Background music selected."
+        if not result["beats"]:
+            message += (
+                "未取得有效节拍，配乐可正常使用。"
+                if node_state.lang == "zh" else
+                " No usable beat markers were detected. The track can still be used."
+            )
+        node_state.node_summary.info_for_user(message, preview_urls=[result["path"]])
         return {"bgm": result}
 
 
@@ -96,15 +101,10 @@ class SelectBGMNode(BaseNode):
         )
         try:
             selected_json = parse_json_dict(raw)
-        except:
-            selected_json = (raw or "").strip() if raw else "Error: Unable to parse the model output"
-            node_state.node_summary.add_error(selected_json)
-        
-        if not isinstance(selected_json, Dict) or 'path' not in selected_json:
-            # Demotion select the first one of candidates
-            selected_json = candidates[0]
-        
-        return selected_json
+        except (TypeError, ValueError):
+            selected_json = {}
+
+        return next((item for item in candidates if item.get("path") == selected_json.get("path")), candidates[0])
     
 
     def analyze_music_metrics(
@@ -119,35 +119,41 @@ class SelectBGMNode(BaseNode):
         if not path.exists():
             raise FileNotFoundError(f"File not found: {path}")
         
-        y, sample_rate = self._load_audio_mono(path, sr=sr)
-        duration = int(librosa.get_duration(y=y, sr=sample_rate) * 1000)
+        analyze_beats = True
+        try:
+            y, sample_rate = librosa.load(path, sr=sr, mono=True)
+        except (ImportError, AttributeError, OSError, RuntimeError, ValueError) as exc:
+            y, sample_rate = self._decode_audio_with_ffmpeg(path, sr)
+            analyze_beats = not isinstance(exc, (ImportError, AttributeError))
+
+        duration = y.size * 1000 // sample_rate
 
         if y.size < frame_length:
             raise RuntimeError("The selected background music is too short.")
         
-        onset_env = librosa.onset.onset_strength(y=y, sr=sample_rate, hop_length=hop_length)
-        bpm, beat_frames = librosa.beat.beat_track(
-            onset_envelope=onset_env,
-            sr=sr,
-            hop_length=hop_length,
-            units="frames",
-        )
+        bpm_val, beat_times = 0.0, []
+        if analyze_beats:
+            try:
+                onset_env = librosa.onset.onset_strength(y=y, sr=sample_rate, hop_length=hop_length)
+                bpm, beat_frames = librosa.beat.beat_track(
+                    onset_envelope=onset_env, sr=sample_rate, hop_length=hop_length, units="frames"
+                )
+                beat_times = self._compute_accent_beats(
+                    y=y, sr=sample_rate, beat_frames=np.asarray(beat_frames, dtype=int), hop_length=hop_length
+                )
+                bpm_val = float(np.atleast_1d(bpm)[0])
+            except (ImportError, AttributeError, OSError):
+                # Native audio analysis can be unavailable even when decoding succeeds.
+                pass
 
-        bpm_val = float(np.atleast_1d(bpm)[0])
-
-        beat_frames = np.asarray(beat_frames, dtype=int)
-
-        beat_times = self._compute_accent_beats(y=y, sr=sample_rate, beat_frames=beat_frames, hop_length=hop_length)
-
-        rms = librosa.feature.rms(
-            y=y,
-            frame_length=frame_length,
-            hop_length=hop_length
-        )[0]
+        padded = np.pad(y, frame_length // 2)
+        frames = np.lib.stride_tricks.sliding_window_view(padded, frame_length)[::hop_length]
+        rms = np.sqrt(np.einsum("ij,ij->i", frames, frames) / frame_length)
 
         energy_mean = float(np.mean(rms))
 
-        rms_db = librosa.amplitude_to_db(np.maximum(rms, 1e-10), ref=1.0)
+        rms_db = 20 * np.log10(np.maximum(rms, 1e-5))
+        rms_db = np.maximum(rms_db, rms_db.max() - 80.0)
         energy_mean_db = float(np.mean(rms_db))
 
         lo = float(np.percentile(rms_db, 10.0))
@@ -168,54 +174,17 @@ class SelectBGMNode(BaseNode):
 
 
     @staticmethod
-    def _load_audio_mono(path: Path, sr: int) -> tuple[np.ndarray, int]:
-
+    def _decode_audio_with_ffmpeg(path: Path, sr: int) -> tuple[np.ndarray, int]:
+        command = [
+            resolve_ffmpeg_executable(), "-nostdin", "-loglevel", "error", "-i", str(path),
+            "-map", "0:a:0", "-ac", "1", "-ar", str(sr), "-f", "f32le", "pipe:1",
+        ]
         try:
-            y, sr_out = librosa.load(path, sr=sr, mono=True)
-            return y.astype(np.float32, copy=False), int(sr_out)
-        except Exception as e1:
-
-            # Librosa failed to read. ffmpeg is used as a fallback
-            import os
-            import subprocess
-            import tempfile
-
-            tmp_wav = None
-            try: 
-                with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-                    tmp_wav = tmp.name
-                
-                cmd = [
-                    "ffmpeg",
-                    "-y",
-                    "-i", str(path),
-                    "-ac", "1",
-                    "-ar", str(sr),
-                    "-vn",
-                    tmp_wav,
-                ]
-                subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-
-                y, sr_out = librosa.load(tmp_wav, sr=sr, mono=True)
-                return y.astype(np.float32, copy=False), int(sr_out)
-            
-            except FileNotFoundError as e_ffmpeg:
-                raise RuntimeError(
-                    f"The audio cannot be loaded and ffmpeg is not found."
-                ) from e_ffmpeg
-
-            except Exception as e2:
-                raise RuntimeError(
-                    f"The audio cannot be loaded: {type(e1).__name__}: {e1}"
-                    f"Ffmpeg error: {type(e2).__name__}: {e2}"
-                ) from e2
-            finally:
-                if tmp_wav is not None:
-                    try:
-                        os.remove(tmp_wav)
-                    except Exception:
-                        pass
-
+            decoded = subprocess.run(command, check=True, capture_output=True).stdout
+        except subprocess.CalledProcessError as exc:
+            detail = exc.stderr.decode("utf-8", errors="replace").strip()
+            raise RuntimeError(f"Could not decode the selected background music with FFmpeg: {detail}") from exc
+        return np.frombuffer(decoded, dtype="<f4"), sr
 
     @staticmethod
     def _compute_accent_beats(
@@ -246,7 +215,7 @@ class SelectBGMNode(BaseNode):
 
         # 3) Local normalization: prevent louder sections from dominating beat selection
         if strength.size >= 3 and local_norm_win >= 3:
-            w = int(local_norm_win)
+            w = min(int(local_norm_win), strength.size)
             kernel = np.ones(w, dtype=np.float64) / w
             local_mean = np.convolve(strength, kernel, mode="same")
             strength_norm = strength / (local_mean + 1e-8)

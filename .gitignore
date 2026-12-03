@@ -73,3 +73,10 @@ data/**
 !data/prompts/
 !data/prompts/**
 resource/**
+
+# Local project media and credentials
+/素材/
+.env
+.env.*
+!.env.example
+!.env.*.example

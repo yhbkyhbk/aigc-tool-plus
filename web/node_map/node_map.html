@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Workflow Node Map</title>
+  <title>剪辑节点地图</title>
   <style>
     :root{
       --bg:#0f0f0f;
@@ -351,17 +351,17 @@
 <body>
   <div id="topbar">
     <div id="titleBlock">
-      <div id="wfName">Workflow Node Map</div>
-      <div id="wfDesc">Reads workflow.json and renders a draggable node map (minimal grayscale).</div>
+      <div id="wfName">剪辑节点地图</div>
+      <div id="wfDesc">查看各剪辑步骤的用途、依赖关系和输入输出。</div>
     </div>
 
     <div id="controls">
-      <button class="btn" id="btnExpand">Expand All</button>
-      <button class="btn" id="btnCollapse">Collapse All</button>
+      <button class="btn" id="btnExpand">全部展开</button>
+      <button class="btn" id="btnCollapse">全部收起</button>
       <div class="sep"></div>
-      <button class="btn" id="btnReset">Reset Layout</button>
+      <button class="btn" id="btnReset">重置布局</button>
       <div class="sep"></div>
-      <div id="hint">Tip: drag nodes; click the header to expand/collapse.</div>
+      <div id="hint">拖动节点可调整位置，点击标题可展开或收起。</div>
     </div>
   </div>
 
@@ -378,8 +378,8 @@
 
     <div id="overlay">
       <div id="overlayCard">
-        <p id="overlayTitle">Loading…</p>
-        <p id="overlayText">Reading JSON and rendering nodes…</p>
+        <p id="overlayTitle">正在加载…</p>
+        <p id="overlayText">正在读取剪辑流程。</p>
       </div>
     </div>
   </div>
@@ -603,11 +603,11 @@
         }).join("");
         return `<table class="schema">
           <thead><tr>
-            <th class="right">name</th>
-            <th>type</th>
-            <th>default</th>
-            <th>options</th>
-            <th>description</th>
+            <th class="right">字段</th>
+            <th>类型</th>
+            <th>默认值</th>
+            <th>可选值</th>
+            <th>说明</th>
           </tr></thead>
           <tbody>${rows}</tbody>
         </table>`;
@@ -617,16 +617,19 @@
         if(!Array.isArray(ids) || ids.length === 0){
           return '<div class="empty">—</div>';
         }
-        const pills = ids.map(id => `<span class="pill">${escapeHtml(id)}</span>`).join("");
+        const pills = ids.map(id => {
+          const name = state.nodesById.get(id)?.name || id;
+          return `<span class="pill" title="${escapeHtml(id)}">${escapeHtml(name)}</span>`;
+        }).join("");
         return `<div class="pillRow">${pills}</div>`;
       }
 
       function nodeBodyHtml(node){
         const meta = `
           <div class="node-meta">
-            <span class="kv">id: ${escapeHtml(node.id)}</span>
-            <span class="kv">kind: ${escapeHtml(node.kind ?? "")}</span>
-            <span class="kv">pro: ${node.pro ? "true" : "false"}</span>
+            <span class="kv">标识 ${escapeHtml(node.id)}</span>
+            <span class="kv">类型 ${escapeHtml(node.kind ?? "")}</span>
+            <span class="kv">${node.pro ? "高级节点" : "标准节点"}</span>
           </div>
         `;
 
@@ -634,28 +637,28 @@
 
         const deps = `
           <div class="section">
-            <h4>Dependencies</h4>
+            <h4>依赖节点</h4>
             ${pillList(node.dependencies)}
           </div>
         `;
 
         const nexts = `
           <div class="section">
-            <h4>Next Nodes</h4>
+            <h4>后续节点</h4>
             ${pillList(node.next_nodes)}
           </div>
         `;
 
         const input = `
           <div class="section">
-            <h4>Input Schema</h4>
+            <h4>输入参数</h4>
             ${schemaTable(node.input_schema)}
           </div>
         `;
 
         const output = `
           <div class="section">
-            <h4>Output Schema</h4>
+            <h4>输出字段</h4>
             ${schemaTable(node.output_schema)}
           </div>
         `;
@@ -692,10 +695,10 @@
         // We show badges only when expanded, by toggling their visibility in JS.
         const badgeKind = document.createElement("span");
         badgeKind.className = "badge";
-        badgeKind.textContent = node.kind || "node";
+        badgeKind.textContent = node.kind || "节点";
         const badgePro = document.createElement("span");
         badgePro.className = "badge";
-        badgePro.textContent = node.pro ? "PRO" : "NORMAL";
+        badgePro.textContent = node.pro ? "高级" : "标准";
         badges.appendChild(badgeKind);
         badges.appendChild(badgePro);
 
@@ -976,7 +979,7 @@
       btnReset.addEventListener("click", resetLayout);
 
       async function main(){
-        setOverlay("Loading…", `fetch("${DATA_URL}")`, false);
+        setOverlay("正在加载…", "正在读取剪辑流程。", false);
 
         let data;
         try{
@@ -984,17 +987,10 @@
           if(!resp.ok) throw new Error(`HTTP ${resp.status}`);
           data = await resp.json();
         }catch(err){
-          setOverlay("Load failed", [
-            "Unable to load the JSON file.",
-            "If you opened index.html directly (file://), your browser may block fetch().",
-            "",
-            "Tip: run a local static server in this folder, for example:",
-            "  python -m http.server 8000",
-            "Then open:",
-            "  http://localhost:8000/index.html",
-            "",
-            "Error:",
-            String(err)
+          setOverlay("节点地图加载失败", [
+            "请从项目主页打开节点地图，再刷新重试。",
+            `工作流文件 ${DATA_URL}`,
+            `错误详情 ${err.message || String(err)}`
           ].join("\n"), false);
           return;
         }
@@ -1003,8 +999,8 @@
         state.layoutKey = "node_layout_" + (data.workflow_meta?.id || "workflow");
         state.nodesById = new Map((data.nodes || []).map(n => [n.id, n]));
 
-        wfNameEl.textContent = data.workflow_meta?.name || "Workflow Node Map";
-        wfDescEl.textContent = data.workflow_meta?.description || `data: ${DATA_URL}`;
+        wfNameEl.textContent = data.workflow_meta?.name || "剪辑节点地图";
+        wfDescEl.textContent = data.workflow_meta?.description || "查看各剪辑步骤的用途、依赖关系和输入输出。";
         document.title = wfNameEl.textContent;
 
         // Build nodes

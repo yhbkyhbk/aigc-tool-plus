@@ -1,3 +1,7 @@
+# aigc-tool-plus
+
+本项目基于 [FireRed-OpenStoryline](https://github.com/FireRedTeam/FireRed-OpenStoryline) 修改，增加了项目工作区、文件夹素材导入和模型服务配置，并改进了 AI 剪辑流程。
+
 <div align="center">
   <a href="#gh-light-mode-only">
     <img
@@ -66,6 +70,35 @@
 <p align="center">
   <img src="https://raw.githubusercontent.com/FireRedTeam/fireredteam.github.io/main/demos/firered_openstoryline/pics/structure.jpg" alt="openstoryline 架构" width="800">
 </p>
+
+### 剪辑节点地图
+
+连线表示节点之间的依赖和可衔接的步骤。实际执行的节点由素材和剪辑需求决定。
+
+```mermaid
+flowchart TD
+    search["搜索素材"] -.-> load["读取素材"]
+    load --> split["镜头切分"]
+    split --> understand["理解素材"]
+    understand -.-> template["推荐文案模板"]
+    understand --> filter["筛选片段"]
+    filter --> group["片段分组"]
+    group --> script["生成文案"]
+    script --> voice["生成配音"]
+    script --> music["选择背景音乐"]
+    voice --> music
+    script --> text["推荐字幕样式"]
+    music --> transition["推荐转场"]
+    group --> timeline["编排时间线"]
+    script --> timeline
+    voice --> timeline
+    music --> timeline
+    timeline --> render["渲染成片"]
+    text --> render
+    transition --> render
+```
+
+[节点参数和输出字段](web/node_map/workflow.json)
 
 ## ✨ 演示案例
 

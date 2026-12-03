@@ -7,18 +7,22 @@ import mimetypes
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Optional, Any, Dict, Tuple
+from urllib.parse import urlsplit
 
 
 class BaseVisionClient(ABC):
     DEFAULT_DURATION = 5
     DEFAULT_RESOLUTION = "720P"
 
-    def __init__(self, api_key: str, timeout: int = 600, cancel_checker=None):
+    def __init__(self, api_key: str, timeout: int = 600, cancel_checker=None, *,
+                 base_url: str | None = None, submit_path: str | None = None):
         self.api_key = api_key
         self.timeout = timeout
         self.duration = self.DEFAULT_DURATION
         self.resolution = self.DEFAULT_RESOLUTION
         self.cancel_checker = cancel_checker
+        self.base_url = base_url or self.BASE_URL
+        self.submit_path = submit_path or self.SUBMIT_PATH
     
     def get_default_resolution(self, model: str) -> str:
         return self.DEFAULT_RESOLUTION
@@ -186,6 +190,7 @@ class BaseVisionClient(ABC):
 
 class MiniMaxVisionClient(BaseVisionClient):
     BASE_URL = "https://api.minimaxi.com/v1"
+    SUBMIT_PATH = "/video_generation"
     DEFAULT_DURATION = 6
     DEFAULT_RESOLUTION = "768P"
 
@@ -197,7 +202,7 @@ class MiniMaxVisionClient(BaseVisionClient):
         return self.MODEL_DEFAULT_RESOLUTIONS.get(model, self.DEFAULT_RESOLUTION)
 
     def _get_endpoint(self, task_type: str) -> str:
-        return f"{self.BASE_URL}/video_generation"
+        return self.base_url + self.submit_path
 
     def _build_payload(self, prompt, model, first_frame, last_frame, resolution, duration, prompt_optimizer, **kwargs):
         payload = {
@@ -216,7 +221,7 @@ class MiniMaxVisionClient(BaseVisionClient):
         return response_json.get("task_id")
 
     def check_status(self, task_id: str) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
-        url = f"{self.BASE_URL}/query/video_generation?task_id={task_id}"
+        url = f"{self.base_url}/query/video_generation?task_id={task_id}"
         headers = {"Authorization": f"Bearer {self.api_key}"}
         self._raise_if_cancelled()
         try:
@@ -230,7 +235,7 @@ class MiniMaxVisionClient(BaseVisionClient):
             file_id = data.get("file_id")
             self._raise_if_cancelled()
             try:
-                retrieve_resp = requests.get(f"{self.BASE_URL}/files/retrieve?file_id={file_id}", headers=headers)
+                retrieve_resp = requests.get(f"{self.base_url}/files/retrieve?file_id={file_id}", headers=headers)
             except requests.RequestException as e:
                 raise RuntimeError(f"{self.__class__.__name__} retrieve generated file request failed: {e}") from e
             self._raise_for_status_with_details(retrieve_resp, "retrieve generated file")
@@ -242,6 +247,8 @@ class MiniMaxVisionClient(BaseVisionClient):
 
 class DashScopeVisionClient(BaseVisionClient):
     BASE_URL = "https://dashscope.aliyuncs.com/api/v1"
+    SUBMIT_PATH = "/services/aigc/image2video/video-synthesis"
+    MEDIA_SUBMIT_PATH = "/services/aigc/video-generation/video-synthesis"
 
     DEFAULT_DURATION = 5
     DEFAULT_RESOLUTION = "720P"
@@ -260,10 +267,10 @@ class DashScopeVisionClient(BaseVisionClient):
         return headers
 
     def _get_endpoint(self, task_type: str) -> str:
-        return f"{self.BASE_URL}/services/aigc/image2video/video-synthesis"
+        return self.base_url + self.submit_path
 
     def _build_payload(self, prompt, model, first_frame, last_frame, resolution, duration, prompt_optimizer, **kwargs):
-        return {
+        payload = {
             "model": model,
             "input": {
                 "prompt": prompt,
@@ -279,12 +286,22 @@ class DashScopeVisionClient(BaseVisionClient):
                 "seed": kwargs.get("seed")
             }
         }
+        if self.submit_path == self.MEDIA_SUBMIT_PATH:
+            payload["input"] = {
+                "prompt": prompt,
+                "media": [
+                    {"type": "first_frame", "url": first_frame},
+                    {"type": "last_frame", "url": last_frame},
+                ],
+            }
+            payload["parameters"] = {key: value for key, value in payload["parameters"].items() if value is not None}
+        return payload
 
     def _extract_task_id(self, response_json: Dict[str, Any]) -> str:
         return response_json.get("output", {}).get("task_id")
 
     def check_status(self, task_id: str) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
-        url = f"{self.BASE_URL}/tasks/{task_id}"
+        url = f"{self.base_url}/tasks/{task_id}"
         headers = {"Authorization": f"Bearer {self.api_key}"}
         self._raise_if_cancelled()
         try:
@@ -303,13 +320,40 @@ class DashScopeVisionClient(BaseVisionClient):
 
 class VisionClientFactory:
     @staticmethod
-    def create(provider: str, api_key: str, cancel_checker=None) -> BaseVisionClient:
+    def create(provider: str, api_key: str, cancel_checker=None, *, base_url: str | None = None) -> BaseVisionClient:
         p = provider.lower()
-        if p == "minimax":
-            return MiniMaxVisionClient(api_key=api_key, cancel_checker=cancel_checker)
-        elif p in ["dashscope", "aliyun"]:
-            return DashScopeVisionClient(api_key=api_key, cancel_checker=cancel_checker)
-        raise ValueError(f"Unsupported provider: {provider}")
+        clients = {"minimax": MiniMaxVisionClient, "dashscope": DashScopeVisionClient, "aliyun": DashScopeVisionClient}
+        if not base_url:
+            if p not in clients:
+                raise ValueError(f"Unsupported provider: {provider}")
+            return clients[p](api_key=api_key, cancel_checker=cancel_checker)
+
+        url = base_url.rstrip("/")
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        submit_path = next((path for path in (
+            DashScopeVisionClient.SUBMIT_PATH,
+            DashScopeVisionClient.MEDIA_SUBMIT_PATH,
+            MiniMaxVisionClient.SUBMIT_PATH,
+        ) if parts.path.endswith(path)), None)
+        if p == "auto":
+            if submit_path == MiniMaxVisionClient.SUBMIT_PATH:
+                p = "minimax"
+            elif submit_path or (host.startswith("dashscope") and host.endswith(".aliyuncs.com")) or host.endswith(".maas.aliyuncs.com"):
+                p = "dashscope"
+            elif host in {"api.minimax.chat", "api.minimaxi.com", "api.minimax.io", "api-uw.minimax.io"}:
+                p = "minimax"
+            else:
+                raise ValueError("无法识别 AI 转场的接口协议。请填写阿里万相或 MiniMax 海螺的首尾帧生成接口地址。")
+
+        if p not in clients:
+            raise ValueError(f"Unsupported provider: {provider}")
+        client = clients[p]
+        if submit_path:
+            url = url.removesuffix(submit_path)
+        elif not parts.path:
+            url += urlsplit(client.BASE_URL).path
+        return client(api_key=api_key, cancel_checker=cancel_checker, base_url=url, submit_path=submit_path)
 
 
 def _normalize_media_input(value: Optional[str]) -> Optional[str]:

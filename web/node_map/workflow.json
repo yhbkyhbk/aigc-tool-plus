@@ -1,16 +1,16 @@
 {
   "workflow_meta": {
     "id": "video_editing_pipeline",
-    "name": "Video Editing Workflow",
-    "description": "Automated video editing pipeline node map, including pro/normal nodes"
+    "name": "剪辑节点地图",
+    "description": "查看各剪辑步骤的用途、依赖关系和输入输出。"
   },
   "nodes": [
     {
       "id": "load_media",
-      "name": "Load Media",
+      "name": "读取素材",
       "kind": "load_media",
       "pro": false,
-      "description": "Loads and indexes input media. Entry point with no dependencies; required by all downstream operations.",
+      "description": "读取并索引输入素材。这是剪辑流程的起点，后续节点都依赖这里读取的素材。",
       "dependencies": [],
       "next_nodes": [
         "split_shots"
@@ -24,7 +24,7 @@
             "skip",
             "default"
           ],
-          "description": "auto: Automatic mode; skip: Skip mode; default: Default mode",
+          "description": "auto 自动执行，skip 跳过，default 使用默认方式。",
           "default": "auto"
         }
       ],
@@ -32,16 +32,16 @@
         {
           "name": "media",
           "type": "List[Media]",
-          "description": "List of media objects with metadata"
+          "description": "素材对象列表，包含文件元数据。"
         }
       ]
     },
     {
       "id": "search_media",
-      "name": "Search Media",
+      "name": "搜索素材",
       "kind": "search_media",
       "pro": false,
-      "description": "Search media from external sources (e.g., Pexels).",
+      "description": "从 Pexels 等外部来源搜索图片和视频。",
       "dependencies": [],
       "next_nodes": [
         "load_media"
@@ -55,25 +55,25 @@
             "skip",
             "default"
           ],
-          "description": "auto: Automatically search media from pexels; skip: skip search; default: skip search",
+          "description": "auto 自动搜索 Pexels，skip 和 default 均跳过搜索。",
           "default": "auto"
         },
         {
           "name": "search_keyword",
           "type": "String",
-          "description": "Keywords of the media the user wants to obtain",
+          "description": "用于搜索素材的关键词。",
           "default": "scenery"
         },
         {
           "name": "video_number",
           "type": "Integer",
-          "description": "The number of videos the user wants to obtain",
+          "description": "要搜索的视频数量。",
           "default": 5
         },
         {
           "name": "photo_number",
           "type": "Integer",
-          "description": "The number of images the user wants to obtain",
+          "description": "要搜索的图片数量。",
           "default": 0
         },
         {
@@ -83,19 +83,19 @@
             "landscape",
             "portrait"
           ],
-          "description": "landscape: wider horizontally; portrait: higher vertically",
+          "description": "landscape 为横向画面，portrait 为纵向画面。",
           "default": "landscape"
         },
         {
           "name": "min_video_duration",
           "type": "Integer",
-          "description": "The shortest duration of footage requested by the user (seconds)",
+          "description": "所需视频的最短时长，单位为秒。",
           "default": 1
         },
         {
           "name": "max_video_duration",
           "type": "Integer",
-          "description": "The longest duration of footage requested by the user (seconds)",
+          "description": "所需视频的最长时长，单位为秒。",
           "default": 30
         }
       ],
@@ -103,16 +103,16 @@
         {
           "name": "media",
           "type": "List[Media]",
-          "description": "Retrieved media objects"
+          "description": "搜索结果中的素材对象。"
         }
       ]
     },
     {
       "id": "split_shots",
-      "name": "Split Shots",
+      "name": "镜头切分",
       "kind": "split_shots",
       "pro": false,
-      "description": "Automatically segment videos into shots based on scene changes; treat images as single shots.",
+      "description": "根据画面的场景变化把视频划分为镜头，每张图片作为一个独立镜头。",
       "dependencies": [
         "load_media"
       ],
@@ -128,19 +128,19 @@
             "skip",
             "default"
           ],
-          "description": "auto: Automatically segment shots based on scene changes, treat images as single shots; skip: Do not segment shots; default: Use default segmentation method",
+          "description": "auto 按场景变化切分视频并将图片视为单个镜头，skip 跳过切分，default 使用默认切分方式。",
           "default": "auto"
         },
         {
           "name": "min_shot_duration",
           "type": "Integer",
-          "description": "Segmented shots must not be shorter than this duration (milliseconds)",
+          "description": "每个切分镜头允许的最短时长，单位为毫秒。",
           "default": 1000
         },
         {
           "name": "max_shot_duration",
           "type": "Integer",
-          "description": "If a single shot exceeds this duration, force segmentation (milliseconds)",
+          "description": "镜头超过此时长时进一步切分，单位为毫秒。",
           "default": 10000
         }
       ],
@@ -148,21 +148,21 @@
         {
           "name": "clip_captions",
           "type": "List[Clip]",
-          "description": "List of clips after splitting shots"
+          "description": "镜头切分后的片段列表。"
         },
         {
           "name": "overall",
           "type": "Dict[String,String]",
-          "description": "Overall summary/metadata (key-value)"
+          "description": "整体摘要或元数据，以键值对表示。"
         }
       ]
     },
     {
       "id": "understand_clips",
-      "name": "Understand Clips",
+      "name": "理解素材",
       "kind": "understand_clips",
       "pro": false,
-      "description": "Generate descriptions/captions for each clip based on media content.",
+      "description": "分析每段素材的内容并生成画面描述。",
       "dependencies": [
         "split_shots"
       ],
@@ -179,7 +179,7 @@
             "skip",
             "default"
           ],
-          "description": "auto: Generate descriptions based on media content; skip: Do not generate descriptions; default: Use default description generation method",
+          "description": "auto 根据素材内容生成描述，skip 跳过描述生成，default 使用默认方式。",
           "default": "auto"
         }
       ],
@@ -187,21 +187,21 @@
         {
           "name": "clip_captions",
           "type": "List[Clip]",
-          "description": "List of clips after understanding clips"
+          "description": "片段列表，包含素材理解生成的描述。"
         },
         {
           "name": "overall",
           "type": "Dict[String,String]",
-          "description": "Overall summary/metadata (key-value)"
+          "description": "整体摘要或元数据，以键值对表示。"
         }
       ]
     },
     {
       "id": "filter_clips",
-      "name": "Filter Clips",
+      "name": "筛选片段",
       "kind": "filter_clips",
       "pro": false,
-      "description": "Filter clips based on user requirements.",
+      "description": "按用户需求筛选可用于成片的片段。",
       "dependencies": [
         "understand_clips"
       ],
@@ -217,13 +217,13 @@
             "skip",
             "default"
           ],
-          "description": "auto: Filter clips based on user requirements; skip: Skip filtering; default: Use default filtering method",
+          "description": "auto 按需求筛选，skip 跳过筛选，default 使用默认筛选方式。",
           "default": "auto"
         },
         {
           "name": "user_request",
           "type": "String",
-          "description": "User's requirements for clip filtering; if none provided, formulate one based on materials and other editing requirements.",
+          "description": "填写片段筛选要求。留空时根据素材和其他剪辑要求推定筛选条件。",
           "default": ""
         }
       ],
@@ -231,21 +231,21 @@
         {
           "name": "clip_captions",
           "type": "List[Clip]",
-          "description": "List of clips"
+          "description": "筛选后的片段列表。"
         },
         {
           "name": "overall",
           "type": "Dict[String,String]",
-          "description": "Overall summary/metadata (key-value)"
+          "description": "整体摘要或元数据，以键值对表示。"
         }
       ]
     },
     {
       "id": "group_clips",
-      "name": "Group Clips",
+      "name": "片段分组",
       "kind": "group_clips",
       "pro": false,
-      "description": "Organize clips into narrative groups and arrange playback order.",
+      "description": "按叙事逻辑对片段分组并安排播放顺序。",
       "dependencies": [
         "filter_clips"
       ],
@@ -261,13 +261,13 @@
             "skip",
             "default"
           ],
-          "description": "auto: Organize clips in a logical order based on narrative flow and user's sequencing requirements; skip: Skip sorting; default: Use default ordering method",
+          "description": "auto 按叙事线索和用户需求排序，skip 跳过排序，default 使用默认排序方式。",
           "default": "auto"
         },
         {
           "name": "user_request",
           "type": "String",
-          "description": "User's requirements for media organization order; if none provided, arrange in a logical narrative sequence following standard conventions.",
+          "description": "填写素材编排顺序。留空时按常见的叙事顺序组织片段。",
           "default": ""
         }
       ],
@@ -275,16 +275,16 @@
         {
           "name": "groups",
           "type": "List[GroupClips]",
-          "description": "List of clip groups with ordering and summaries"
+          "description": "片段分组列表，包含播放顺序和分组摘要。"
         }
       ]
     },
     {
       "id": "generate_script",
-      "name": "Generate Script",
+      "name": "生成文案",
       "kind": "generate_script",
       "pro": false,
-      "description": "Generate script/subtitles for each group; supports passing a custom_script override (subtitle_units removed).",
+      "description": "为每组片段生成文案和字幕，可使用自定义文案。",
       "dependencies": [
         "group_clips"
       ],
@@ -301,19 +301,19 @@
             "skip",
             "default"
           ],
-          "description": "auto: Generate appropriate script based on media content and user's script requirements; skip: Skip, do not add subtitles; default: Use default script",
+          "description": "auto 根据素材和要求生成文案，skip 跳过字幕，default 使用默认文案。",
           "default": "auto"
         },
         {
           "name": "user_request",
           "type": "String",
-          "description": "User's requirements for the script.",
+          "description": "填写文案内容、表达方式或字幕相关要求。",
           "default": ""
         },
         {
           "name": "custom_script",
           "type": "Dict[String,Any]",
-          "description": "If user has specific character-level editing requirements for script/title, pass the edited custom script and title through this parameter. Format should be based on the original script generation output format but with the subtitle_units field removed. In this case, mode must use `auto`, other modes are prohibited.",
+          "description": "需要逐字修改文案或标题时，按原生成结果的结构传入修改后的内容并移除 subtitle_units。使用此参数时，mode 必须为 auto。",
           "default": {}
         }
       ],
@@ -321,21 +321,21 @@
         {
           "name": "group_scripts",
           "type": "List[GroupScript]",
-          "description": "Group-level script content including subtitle units"
+          "description": "各组文案及对应的字幕单元。"
         },
         {
           "name": "title",
           "type": "Optional[String]",
-          "description": "Optional generated title"
+          "description": "生成的标题，可选。"
         }
       ]
     },
     {
       "id": "recommend_script_template",
-      "name": "Recommend Script Template",
+      "name": "推荐文案模板",
       "kind": "recommend_script_template",
       "pro": false,
-      "description": "Recommend/select a copywriting template based on material content and user's requirements. (Output schema not defined in the provided schema file.)",
+      "description": "根据素材内容和用户需求选择合适的文案模板。",
       "dependencies": [
         "understand_clips"
       ],
@@ -349,25 +349,25 @@
             "skip",
             "default"
           ],
-          "description": "auto: Select an appropriate copywriting template based on the material content and user's requirements for voiceover style; skip: Skip;",
+          "description": "auto 根据素材和旁白风格挑选模板，skip 跳过。",
           "default": "auto"
         },
         {
           "name": "user_request",
           "type": "String",
-          "description": "User's specific requirements for the script style.",
+          "description": "填写所需的文案风格。",
           "default": ""
         },
         {
           "name": "filter_include",
           "type": "Dict[String,List[String]]",
-          "description": "Positive filter conditions. Multiple dimensions are combined with AND, multiple values within the same dimension are combined with OR. Supported dimensions: tags (one or more of [Life, Food, Beauty, Entertainment, Travel, Tech, Business, Vehicle, Health, Family, Pets, Knowledge]).",
+          "description": "按 tags 包含符合条件的模板。多个维度须同时匹配，同一维度命中任一值即可。可选标签包括生活（Life）、美食（Food）、美妆（Beauty）、娱乐（Entertainment）、旅行（Travel）、科技（Tech）、商业（Business）、汽车（Vehicle）、健康（Health）、家庭（Family）、宠物（Pets）、知识（Knowledge）。",
           "default": {}
         },
         {
           "name": "filter_exclude",
           "type": "Dict[String,List[String]]",
-          "description": "Negative filter conditions. Items matching these conditions will be excluded. Supported dimensions: tags, id.",
+          "description": "排除符合条件的模板。支持标签（tags）和模板标识（id）。",
           "default": {}
         }
       ],
@@ -375,10 +375,10 @@
     },
     {
       "id": "generate_voiceover",
-      "name": "Generate Voiceover",
+      "name": "生成配音",
       "kind": "generate_voiceover",
       "pro": false,
-      "description": "Generate voiceover/narration items (e.g., TTS) for each group.",
+      "description": "为每组片段生成旁白，例如使用文字转语音服务。",
       "dependencies": [
         "generate_script"
       ],
@@ -395,13 +395,13 @@
             "skip",
             "default"
           ],
-          "description": "auto: Generate appropriate voiceover based on media content and user's voice requirements; skip: Skip voiceover; default: Use default voiceover",
+          "description": "auto 根据素材和要求生成配音，skip 跳过配音，default 使用默认配音。",
           "default": "auto"
         },
         {
           "name": "user_request",
           "type": "String",
-          "description": "User's requirements for voiceover.",
+          "description": "填写配音风格、语气或声音要求。",
           "default": ""
         }
       ],
@@ -409,16 +409,16 @@
         {
           "name": "voiceover",
           "type": "List[Voiceover]",
-          "description": "Voiceover list"
+          "description": "配音片段列表。"
         }
       ]
     },
     {
       "id": "select_bgm",
-      "name": "Select BGM",
+      "name": "选择背景音乐",
       "kind": "select_bgm",
       "pro": false,
-      "description": "Select appropriate background music (BGM) based on material content and user requirements; supports include/exclude filters.",
+      "description": "根据素材与用户需求挑选背景音乐，并支持按条件包含或排除曲目。",
       "dependencies": [
         "generate_script"
       ],
@@ -435,25 +435,25 @@
             "skip",
             "default"
           ],
-          "description": "auto: Select appropriate music based on media content and user's music requirements; skip: Do not use music; default: Use default music",
+          "description": "auto 按素材与需求选择音乐，skip 不使用音乐，default 使用默认音乐。",
           "default": "auto"
         },
         {
           "name": "user_request",
           "type": "String",
-          "description": "User's requirements for background music.",
+          "description": "填写音乐风格或其他选曲要求。",
           "default": ""
         },
         {
           "name": "filter_include",
           "type": "Dict[String,List[Union[String,Integer]]]",
-          "description": "Positive filter conditions. Supported dimensions: mood [Dynamic, Chill, Happy, Sorrow, Romantic, Calm, Excited, Healing, Inspirational]; scene [Vlog, Travel, Relaxing, Emotion, Transition, Outdoor, Cafe, Evening, Scenery, Food, Date, Club]; genre [Pop, BGM, Electronic, R&B/Soul, Hip Hop/Rap, Rock, Jazz, Folk, Classical, Chinese Style]; lang [bgm, en, zh, ko, ja]; id (int).",
+          "description": "包含符合条件的音乐。情绪（mood）支持动感（Dynamic）、放松（Chill）、快乐（Happy）、悲伤（Sorrow）、浪漫（Romantic）、平静（Calm）、兴奋（Excited）、治愈（Healing）、励志（Inspirational）。场景（scene）支持日常记录（Vlog）、旅行（Travel）、休闲（Relaxing）、情绪（Emotion）、转场（Transition）、户外（Outdoor）、咖啡馆（Cafe）、夜晚（Evening）、风景（Scenery）、美食（Food）、约会（Date）、俱乐部（Club）。曲风（genre）可选 Pop、BGM、Electronic、R&B/Soul、Hip Hop/Rap、Rock、Jazz、Folk、Classical、Chinese Style。语言（lang）可选 bgm、en、zh、ko、ja，也支持按整数曲目编号（id）筛选。",
           "default": {}
         },
         {
           "name": "filter_exclude",
           "type": "Dict[String,List[Union[String,Integer]]]",
-          "description": "Negative filter conditions. Items matching these conditions will be excluded. Supported dimensions: mood, scene, genre, lang, id.",
+          "description": "排除符合条件的音乐。支持情绪（mood）、场景（scene）、曲风（genre）、语言（lang）和曲目编号（id）。",
           "default": {}
         }
       ],
@@ -461,16 +461,16 @@
         {
           "name": "bgm",
           "type": "List[BGM]",
-          "description": "BGM list"
+          "description": "背景音乐列表。"
         }
       ]
     },
     {
       "id": "recommend_transition",
-      "name": "Recommend Transition",
+      "name": "推荐转场",
       "kind": "recommend_transition",
       "pro": false,
-      "description": "Recommend transitions (e.g., fade in/out) at beginning and end.",
+      "description": "为视频开头和结尾推荐淡入、淡出等转场。",
       "dependencies": [
         "select_bgm"
       ],
@@ -486,13 +486,13 @@
             "skip",
             "default"
           ],
-          "description": "auto: add fade in and fade out transitions at beginning and end; skip: Do not use transitions; default: Use default transitions",
+          "description": "auto 在开头和结尾添加淡入淡出，skip 不使用转场，default 使用默认转场。",
           "default": "auto"
         },
         {
           "name": "duration",
           "type": "Integer",
-          "description": "Duration of the transition in milliseconds",
+          "description": "转场时长，单位为毫秒。",
           "default": 1000
         }
       ],
@@ -500,16 +500,16 @@
         {
           "name": "mode",
           "type": "Enum",
-          "description": "auto / skip / default mode (output model is BaseInput)"
+          "description": "执行模式，可选 auto、skip 或 default。"
         }
       ]
     },
     {
       "id": "recommend_text",
-      "name": "Recommend Text",
+      "name": "推荐字幕样式",
       "kind": "recommend_text",
       "pro": false,
-      "description": "Recommend subtitle font style/color based on user's requirements; supports include filters.",
+      "description": "根据用户需求推荐字幕字体和颜色，并支持按字体类别筛选。",
       "dependencies": [
         "generate_script"
       ],
@@ -525,19 +525,19 @@
             "skip",
             "default"
           ],
-          "description": "auto: Select appropriate font style and color based on user's subtitle font style requirements; default: Use default font",
+          "description": "auto 按字幕风格要求选择字体及颜色，default 使用默认字体。",
           "default": "auto"
         },
         {
           "name": "user_request",
           "type": "String",
-          "description": "User's requirements for font style",
+          "description": "填写对字体样式的要求。",
           "default": ""
         },
         {
           "name": "filter_include",
           "type": "Dict[String,List[Union[String,Integer]]]",
-          "description": "Positive filter conditions. Supported dimensions: class [Creative, Handwriting, Calligraphy, Basic].",
+          "description": "按字体类别（class）筛选。可选创意（Creative）、手写（Handwriting）、书法（Calligraphy）和基础（Basic）。",
           "default": {}
         }
       ],
@@ -545,16 +545,16 @@
         {
           "name": "mode",
           "type": "Enum",
-          "description": "auto / skip / default mode (output model is BaseInput)"
+          "description": "执行模式，可选 auto、skip 或 default。"
         }
       ]
     },
     {
       "id": "plan_timeline",
-      "name": "Plan Timeline",
+      "name": "编排时间线",
       "kind": "plan_timeline",
       "pro": false,
-      "description": "Plan timeline tracks for video, subtitles, voiceover, and BGM; optionally sync transitions with BGM beats.",
+      "description": "编排视频、字幕、配音和背景音乐轨道，可让镜头衔接跟随音乐节拍。",
       "dependencies": [
         "group_clips",
         "generate_script",
@@ -573,13 +573,13 @@
             "skip",
             "default"
           ],
-          "description": "auto: Automatic mode; skip: Skip mode; default: Default mode",
+          "description": "auto 自动执行，skip 跳过，default 使用默认方式。",
           "default": "auto"
         },
         {
           "name": "use_beats",
           "type": "Boolean",
-          "description": "Whether clip transitions should sync with BGM beats",
+          "description": "指定镜头衔接是否跟随背景音乐的节拍。",
           "default": true
         }
       ],
@@ -587,16 +587,16 @@
         {
           "name": "tracks",
           "type": "List[TimelineTracks]",
-          "description": "Timeline track collection"
+          "description": "时间线中的轨道集合。"
         }
       ]
     },
     {
       "id": "render_video",
-      "name": "Render Video",
+      "name": "渲染成片",
       "kind": "render_video",
       "pro": false,
-      "description": "Render/export the final video with canvas, subtitle, audio, and encoding parameters. (Output schema not defined in the provided schema file.)",
+      "description": "根据画布、字幕、音频和编码参数合成并导出视频。",
       "dependencies": [
         "plan_timeline"
       ],
@@ -610,31 +610,31 @@
             "skip",
             "default"
           ],
-          "description": "auto: Automatic mode; skip: Skip mode; default: Default mode",
+          "description": "auto 自动执行，skip 跳过，default 使用默认方式。",
           "default": "auto"
         },
         {
           "name": "aspect_ratio",
           "type": "Optional[String]",
-          "description": "Canvas aspect ratio override: one of 16:9, 4:3, 1:1, 3:4, 9:16; auto if unset.",
+          "description": "覆盖画布宽高比，可选 16:9、4:3、1:1、3:4、9:16。留空时自动确定。",
           "default": null
         },
         {
           "name": "output_max_dimension_px",
           "type": "Optional[Integer]",
-          "description": "Maximum output size in pixels (longest side); defaults to 1080 and works with the aspect ratio.",
+          "description": "限制成片最长边的像素数，默认 1080，配合画布宽高比使用。",
           "default": null
         },
         {
           "name": "clip_compose_mode",
           "type": "String",
-          "description": "How to fit media into the canvas: 'padding' keeps aspect ratio and fills empty areas; 'crop' center-crops media to match the canvas aspect ratio.",
+          "description": "padding 保持素材宽高比并填充留白区域，crop 居中裁剪以填满画布。",
           "default": "crop"
         },
         {
           "name": "bg_color",
           "type": "Tuple[Integer,Integer,Integer] | List[Integer] | Null",
-          "description": "Background color for canvas padding, specified as an (R, G, B) tuple (no alpha channel).",
+          "description": "画布留白区域的背景色，以 RGB 三元组表示。",
           "default": [
             0,
             0,
@@ -644,13 +644,13 @@
         {
           "name": "crf",
           "type": "Integer",
-          "description": "CRF value (10–30), lower = better quality, larger file",
+          "description": "视频编码质量系数，范围为 10 到 30。数值越小，画质越高，文件也越大。",
           "default": 23
         },
         {
           "name": "font_color",
           "type": "Tuple[Integer,Integer,Integer,Integer]",
-          "description": "Font color, RGBA format (R, G, B, A), values range 0-255",
+          "description": "字幕颜色，以 RGBA 表示，各分量取值为 0 到 255。",
           "default": [
             255,
             255,
@@ -661,25 +661,25 @@
         {
           "name": "font_size",
           "type": "Integer",
-          "description": "Font size in pixels. Recommended range: 28–120.",
+          "description": "字幕字号，单位为像素，建议为 28 到 120。",
           "default": 40
         },
         {
           "name": "margin_bottom",
           "type": "Integer",
-          "description": "Bottom margin for subtitles in pixels. Defaults to 80; valid range: 40–600.",
+          "description": "字幕距画布底部的像素数，默认 80，有效范围为 40 到 600。",
           "default": 80
         },
         {
           "name": "stroke_width",
           "type": "Integer",
-          "description": "Text stroke width (px), typically 0–8",
+          "description": "字幕描边宽度，单位为像素，通常为 0 到 8。",
           "default": 2
         },
         {
           "name": "stroke_color",
           "type": "Tuple[Integer,Integer,Integer,Integer]",
-          "description": "Text stroke color in RGBA format",
+          "description": "字幕描边颜色，以 RGBA 表示。",
           "default": [
             0,
             0,
@@ -690,19 +690,19 @@
         {
           "name": "bgm_volume_scale",
           "type": "Float",
-          "description": "Background music volume multiplier, range 0.0–3.0 (1.0 = default volume)",
+          "description": "背景音乐音量倍数，范围为 0.0 到 3.0，1.0 表示原音量。",
           "default": 1.0
         },
         {
           "name": "tts_volume_scale",
           "type": "Float",
-          "description": "TTS volume multiplier, range 0.0–3.0 (1.0 = default volume)",
+          "description": "合成语音音量倍数，范围为 0.0 到 3.0，1.0 表示原音量。",
           "default": 1.0
         },
         {
           "name": "include_video_audio",
           "type": "Boolean",
-          "description": "Whether to include the original video audio track",
+          "description": "指定成片是否保留原视频的音轨。",
           "default": false
         }
       ],

@@ -441,6 +441,16 @@ class PlanTimelineInput(BaseInput):
     is_ai_transition: Annotated[bool, Field(default=False, description="Whether to build a minimal AI transition timeline by concatenating clips in order without subtitles, voiceover, cutting, or speed changes")]
     image_duration_ms: Annotated[int, Field(default=3000, description="Default duration for image clips in milliseconds when using the AI transition timeline branch")]
 
+class PlanTimelineProInput(PlanTimelineInput):
+    target_duration_ms: int | None = Field(
+        default=None,
+        gt=0,
+        description=(
+            "Requested final duration in milliseconds, e.g. 15000 for 15 seconds. "
+            "For ordinary edits without voiceover or beat alignment, adjusts still-image display time."
+        ),
+    )
+
 class PlanTimelineAITransitionInput(BaseInput):
     image_duration_ms: Annotated[int, Field(default=3000, description="Default duration for image clips in milliseconds")]
 

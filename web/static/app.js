@@ -1,104 +1,69 @@
 // /static/app.js
 const $ = (sel) => document.querySelector(sel);
-const SIDEBAR_COLLAPSED_KEY = "openstoryline_sidebar_collapsed";
 const DEVBAR_COLLAPSED_KEY = "openstoryline_devbar_collapsed";
 const AUDIO_PREVIEW_MAX = 3;
+const DEFAULT_MEDIA_LIMIT = 100;
 const CUSTOM_MODEL_KEY = "__custom__";
 const SESSION_ID_KEY = "openstoryline_session_id";
 const SESSION_LIST_KEY = "openstoryline_session_list_v1";
 
 // =========================================================
-// i18n (zh/en) + lang persistence
+// Chinese interface text
 // =========================================================
-const __OS_LANG_STORAGE_KEY = "openstoryline_lang_v1";
-
-const QUICK_PROMPTS = [
-  { zh: "详细介绍一下你能做什么", en: "Please describe in detail what you can do." },
-  { zh: "帮我找10个夏日海滩素材，剪一个欢快的旅行vlog", en: "Please help me find some summer beach footage and edit it into a 30-second travel vlog." },
-  { zh: "我准备长期批量做同类视频，先帮我剪一条示范成片；之后把这套偏好总结成可复用的剪辑风格 Skill。", en: "I plan to produce similar videos in batches over a long period. First, help me edit a sample video; then, help me summarize this set of preferences into a reusable editing style skill."},
-  { zh: "根据我的素材内容，仿照鲁迅文风生成文案。", en: "Based on my footage, please generate a Shakespearean-style video script."},
-  { zh: "帮我找一些中国春节相关素材，筛选出最有年味的场景，选择喜庆的 BGM", en: "Please help me find some materials related to Chinese New Year, filter out the most festive scenes, and choose celebratory background music."},
-];
 
 const __OS_I18N = {
   zh: {
+    "workspace.projects": "项目",
+    "workspace.modules": "项目模块",
+    "workspace.new_project": "新建项目",
+    "workspace.untitled": "未命名项目",
+    "workspace.no_projects": "暂无项目",
+    "workspace.edit": "AI 剪辑",
+    "workspace.media": "项目素材",
+    "workspace.results": "成片",
+    "workspace.settings": "模型与服务",
+    "workspace.start": "开始剪辑",
+    "workspace.start_help": "从「项目素材」添加图片或视频，再描述你的剪辑需求。",
+    "workspace.start_no_project": "从左侧新建或选择项目后开始剪辑。",
+    "workspace.import": "上传素材",
+    "workspace.import_file": "选择文件",
+    "workspace.import_folder": "选择文件夹",
+    "workspace.no_media": "还没有素材",
+    "workspace.no_media_help": "上传或拖入图片和视频，再回到 AI 剪辑发送。",
+    "workspace.media_no_project": "从左侧新建或选择项目后，即可上传素材。",
+    "workspace.create_failed": "新建项目失败，请重试。",
+    "workspace.create_confirm": "创建",
+    "workspace.rename_project": "重命名项目",
+    "workspace.rename_confirm": "保存",
+    "workspace.name_required": "请输入项目名称。",
+    "workspace.duplicate_name": "项目名称已存在，请换一个名称。",
+    "workspace.rename_failed": "保存项目名称失败，请重试。",
+    "workspace.create_busy": "请等待当前操作完成后再创建项目。",
+    "workspace.rename_missing": "该项目已不在列表中。",
+    "workspace.delete_project": "删除项目",
+    "workspace.delete_prompt": "删除「{name}」及其项目素材和成片？",
+    "workspace.delete_confirm": "删除",
+    "workspace.delete_busy": "请等待当前操作完成后再删除项目。",
+    "workspace.delete_failed": "删除项目失败，请重试。",
+    "workspace.no_results": "还没有成片",
+    "workspace.no_results_help": "渲染完成的视频会出现在这里。",
+    "workspace.download": "下载",
+    "workspace.pending_media": "待发送素材",
+    "workspace.uploading_switch": "素材正在上传，完成后可以切换项目。",
     // topbar
     "main.greeting": "🎬 你好，创作者",
-    "topbar.lang_title": "切换语言",
-    "topbar.lang_aria": "语言切换",
-    "topbar.lang_zh": "中",
-    "topbar.lang_en": "EN",
-    "topbar.link1": "github 链接",
-    "topbar.link2": "使用手册",
-    "topbar.node_map": "节点地图",
 
     // aria
     "aria.sidebar": "侧边栏",
     "aria.sidebar_scroll": "侧边栏滚动区",
-    "aria.sidebar_model_select": "对话模型选择",
-    "composer.placeholder": "提出任何剪辑需求（Enter 发送，shift + Enter 换行）",
+    "composer.placeholder": "描述你的剪辑需求",
     "assistant.placeholder": "正在调用大模型中…",
-    "composer.quick_prompt": "插入提示语",
 
     // sidebar
-    "sidebar.toggle": "收起/展开侧边栏",
     "sidebar.new_chat": "创建新对话",
     "sidebar.history_title": "对话历史",
     "sidebar.history_empty": "暂无历史会话",
     "sidebar.history_aria": "历史会话列表",
-    "sidebar.model_label": "对话模型",
-    "sidebar.model_select_aria": "选择对话模型",
-    "sidebar.custom_model_box_aria": "自定义模型配置",
-    "sidebar.custom_model_title": "自定义模型",
-    "sidebar.custom_llm_subtitle": "LLM（对话/文案）",
-    "sidebar.custom_llm_model_ph": "模型名称，例如 deepseek-chat / gpt-4o-mini",
-    "sidebar.custom_llm_baseurl_ph": "Base URL，例如 https://api.xxx.com/v1",
-    "sidebar.custom_llm_apikey_ph": "API Key",
-    "sidebar.custom_vlm_subtitle": "VLM（素材理解）",
-    "sidebar.custom_vlm_model_ph": "模型名称，例如 qwen-vl-plus / gpt-4o",
-    "sidebar.custom_vlm_baseurl_ph": "Base URL，例如 https://api.xxx.com/v1",
-    "sidebar.custom_vlm_apikey_ph": "API Key",
-    "sidebar.custom_hint": "提示：API Key 仅用于本会话的服务端调用；页面与 Tool trace 会自动脱敏，不会显示明文。",
-    "sidebar.tts_box_aria": "TTS 服务配置",
-    "sidebar.tts_title": "TTS 配置",
-    "sidebar.tts_provider_select_aria": "选择 TTS 服务厂家",
-    "sidebar.tts_default": "使用默认配置",
-    "sidebar.tts_hint": "提示：字段留空将使用 config.toml 中的配置。",
-    "sidebar.tts_field_suffix": "（留空则使用服务器默认）",
-    "sidebar.ai_transition_box_aria": "AI 转场服务配置",
-    "sidebar.ai_transition_title": "AI 转场配置",
-    "sidebar.ai_transition_provider_select_aria": "选择 AI 转场服务厂家",
-    "sidebar.ai_transition_default": "使用默认配置",
-    "sidebar.ai_transition_hint": "提示：字段填写不完整则将使用 config.toml 中的配置。",
-    "sidebar.ai_transition_warning_aria": "AI 转场资源消耗提示",
-    "sidebar.ai_transition_warning_title": "高资源消耗提示",
-    "sidebar.ai_transition_warning_body": "AI 转场会额外触发模型调用，资源消耗通常显著高于常规文案或配音流程，单条转场价格通常在0.5~4元之间，建议按需使用。",
-    "sidebar.use_custom_model": "使用自定义模型",
-    "sidebar.llm_label": "LLM 模型",
-    "sidebar.vlm_label": "VLM 模型",
-    "sidebar.llm_select_aria": "选择 LLM 模型",
-    "sidebar.vlm_select_aria": "选择 VLM 模型",
-    "sidebar.custom_llm_title": "LLM 自定义模型",
-    "sidebar.custom_vlm_title": "VLM 自定义模型",
-    "sidebar.custom_llm_box_aria": "LLM 自定义模型配置",
-    "sidebar.custom_vlm_box_aria": "VLM 自定义模型配置",
-
-    "sidebar.pexels_box_aria": "Pexels API Key 配置",
-    "sidebar.pexels_title": "Pexels 配置",
-    "sidebar.pexels_mode_select_aria": "选择 Pexels Key 模式",
-    "sidebar.pexels_default": "使用默认配置",
-    "sidebar.pexels_custom": "使用自定义 key",
-    "sidebar.pexels_apikey_ph": "Pexels API Key",
-    "sidebar.pexels_hint": "提示：默认配置会优先使用 config.toml 的 search_media.pexels_api_key；为空时工具内部会从环境变量读取。",
-
-    "sidebar.help.cta": "点击查看配置教程",
-    "sidebar.help.llm": "LLM 主要用于对话，在工具内部也被用来生成文案/分组/选择BGM等。",
-    "sidebar.help.vlm": "VLM 用于素材理解（图像/视频理解）。自定义时请确认模型支持多模态输入。",
-    "sidebar.help.pexels": "Pexels 用于搜索网络素材。免责声明：OpenStoryline 搜索的网络素材均来自Pexels，通过Pexels下载的素材仅用于体验Open-Storyline剪辑效果，不允许再分发或出售。我们只提供工具，所有通过本工具下载和使用的素材（如 Pexels 图像）都由用户自行通过 API 获取，我们不对用户生成的视频内容、素材的合法性或因使用本工具导致的任何版权/肖像权纠纷承担责任。使用时请遵循 Pexels 的许可协议。",
-    "sidebar.help.tts": "用于从文案生成配音。",
-    "sidebar.help.ai_transition": "用于为片段之间生成 AI 转场。",
-    "sidebar.help.pexels_home_link": "点击进入 Pexels 官方网站",
-    "sidebar.help.pexels_terms_link": "查看 Pexels 用户协议",
 
     // common
     "common.retry_after_suffix": "（{seconds}s后再试）",
@@ -110,11 +75,12 @@ const __OS_I18N = {
     "toast.uploading": "正在上传素材中… {pct}%{extra}",
     "toast.uploading_file": "正在上传素材（{i}/{n}）：{name}… {pct}%{extra}",
     "toast.upload_failed": "上传失败：{msg}",
+    "toast.folder_picker_unavailable": "当前浏览器无法选择文件夹，请用「上传素材」选择文件。",
+    "toast.upload_project_changed": "当前项目已切换，请在要导入素材的项目中重新选择。",
     "toast.delete_failed": "删除失败：{msg}",
     "toast.uploading_cannot_send": "素材正在上传中，上传完成后才能发送。",
     "toast.switch_while_streaming": "正在生成回复，暂时无法切换会话。请先等待完成或打断当前回复。",
     "toast.session_restore_unavailable": "暂时无法从服务器恢复会话（网络或服务繁忙）。请稍后刷新或重试；本地会话 ID 已保留。",
-    "toast.uploading_interrupt_send": "素材正在上传中，暂时无法发送新消息。已为你打断当前回复；上传完成后再按 Enter 发送。",
     "toast.media_all_filtered": "仅支持上传视频或图片文件。",
     "toast.media_partial_filtered": "已过滤 {n} 个不支持的文件类型，仅上传视频/图片。",
     "toast.audio_not_supported": "暂不支持音频文件上传（后端尚未支持音频处理）。",
@@ -145,150 +111,7 @@ const __OS_I18N = {
     "preview.unsupported": "该类型暂不支持内嵌预览：",
     "preview.open_download": "打开/下载",
   },
-  en: {
-    // topbar
-    "main.greeting": "🎬 Hi, creator",
-    "topbar.lang_title": "Switch language",
-    "topbar.lang_aria": "Language switch",
-    "topbar.lang_zh": "中",
-    "topbar.lang_en": "EN",
-    "topbar.link1": "github link",
-    "topbar.link2": "user guide",
-    "topbar.node_map": "node map",
-
-    // aria
-    "aria.sidebar": "Sidebar",
-    "aria.sidebar_scroll": "Sidebar scroll area",
-    "aria.sidebar_model_select": "Chat model selector",
-    "composer.placeholder": "Make any editing requests (Enter to send, Shift + Enter for line break)",
-    "assistant.placeholder": "Calling the LLM…",
-    "composer.quick_prompt": "Insert a preset prompt",
-
-    // sidebar
-    "sidebar.toggle": "Collapse/expand sidebar",
-    "sidebar.new_chat": "New chat",
-    "sidebar.history_title": "History",
-    "sidebar.history_empty": "No past chats yet",
-    "sidebar.history_aria": "Chat history list",
-    "sidebar.model_label": "Chat model",
-    "sidebar.model_select_aria": "Select chat model",
-    "sidebar.custom_model_box_aria": "Custom model settings",
-    "sidebar.custom_model_title": "Custom model",
-    "sidebar.custom_llm_subtitle": "LLM (chat/copywriting)",
-    "sidebar.custom_llm_model_ph": "Model name, e.g. deepseek-chat / gpt-4o-mini",
-    "sidebar.custom_llm_baseurl_ph": "Base URL, e.g. https://api.xxx.com/v1",
-    "sidebar.custom_llm_apikey_ph": "API key",
-    "sidebar.custom_vlm_subtitle": "VLM (media understanding)",
-    "sidebar.custom_vlm_model_ph": "Model name, e.g. qwen-vl-plus / gpt-4o",
-    "sidebar.custom_vlm_baseurl_ph": "Base URL, e.g. https://api.xxx.com/v1",
-    "sidebar.custom_vlm_apikey_ph": "API key",
-    "sidebar.custom_hint": "Note: API keys are used only for server-side calls in this session. They are masked in the UI and tool trace.",
-    "sidebar.tts_box_aria": "TTS configuration",
-    "sidebar.tts_title": "TTS",
-    "sidebar.tts_provider_select_aria": "Select a TTS provider",
-    "sidebar.tts_default": "Use default configuration",
-    "sidebar.tts_hint": "Note: leaving fields empty will fall back to config.toml.",
-    "sidebar.tts_field_suffix": " (leave empty to use server default)",
-    "sidebar.ai_transition_box_aria": "AI transition configuration",
-    "sidebar.ai_transition_title": "AI transition",
-    "sidebar.ai_transition_provider_select_aria": "Select an AI transition provider",
-    "sidebar.ai_transition_default": "Use default configuration",
-    "sidebar.ai_transition_hint": "Note: leaving fields empty will fall back to config.toml.",
-    "sidebar.ai_transition_warning_aria": "AI transition resource usage notice",
-    "sidebar.ai_transition_warning_title": "Higher resource usage",
-    "sidebar.ai_transition_warning_body": "AI transitions trigger additional model calls and usually consume significantly more resources than regular copywriting or voiceover workflows. The price for a single transition is typically between $0.1 and $0.5. We recommend using as needed.",
-    "sidebar.use_custom_model": "Use custom model",
-    "sidebar.llm_label": "LLM model",
-    "sidebar.vlm_label": "VLM model",
-    "sidebar.llm_select_aria": "Select LLM model",
-    "sidebar.vlm_select_aria": "Select VLM model",
-    "sidebar.custom_llm_title": "Custom LLM",
-    "sidebar.custom_vlm_title": "Custom VLM",
-    "sidebar.custom_llm_box_aria": "Custom LLM settings",
-    "sidebar.custom_vlm_box_aria": "Custom VLM settings",
-
-    "sidebar.pexels_box_aria": "Pexels API key settings",
-    "sidebar.pexels_title": "Pexels",
-    "sidebar.pexels_mode_select_aria": "Select Pexels key mode",
-    "sidebar.pexels_default": "Use default configuration",
-    "sidebar.pexels_custom": "Use custom key",
-    "sidebar.pexels_apikey_ph": "Pexels API key",
-    "sidebar.pexels_hint": "Note: default mode prefers config.toml (search_media.pexel_api_key). If empty, the tool will fall back to environment variables.",
-
-    "sidebar.help.cta": "Click to view the configuration guide",
-    "sidebar.help.llm": "LLM is used for chat/copywriting.",
-    "sidebar.help.vlm": "VLM is used for media understanding (image/video).",
-    "sidebar.help.pexels": "Pexels is used for media search. Disclaimer: The online content searched by OpenStoryline is all from Pexels. Footage downloaded via Pexels is for the sole purpose of experiencing Open-Storyline editing effects and may not be redistributed or sold. We only provide the tool. All materials downloaded and used through this tool (such as Pexels images) are obtained by the user through the API. We are not responsible for the legality of user-generated video content or materials, or for any copyright/portrait rights disputes arising from the use of this tool. Please comply with the Pexels license agreement when using it.",
-    "sidebar.help.tts": "TTS is used to generate voiceover from text.",
-    "sidebar.help.ai_transition": "Used to generate AI transitions between clips.",
-    "sidebar.help.pexels_home_link": "Visit the official Pexels website",
-    "sidebar.help.pexels_terms_link": "View Pexels Terms",
-
-    // common
-    "common.retry_after_suffix": " (retry in {seconds}s)",
-
-    // toast
-    "toast.interrupt_failed": "Interrupt failed: {msg}",
-    "toast.pending_limit": "Pending media limit reached ({max}). Please send/delete before uploading more.",
-    "toast.pending_limit_partial": "You can upload at most {remain} more file(s) (limit {max}). Only the first {remain} will be uploaded.",
-    "toast.uploading": "Uploading media… {pct}%{extra}",
-    "toast.uploading_file": "Uploading ({i}/{n}): {name}… {pct}%{extra}",
-    "toast.upload_failed": "Upload failed: {msg}",
-    "toast.delete_failed": "Delete failed: {msg}",
-    "toast.uploading_cannot_send": "Media is uploading. Please wait until it finishes before sending.",
-    "toast.switch_while_streaming": "A reply is still being generated. Please wait or interrupt before switching chats.",
-    "toast.session_restore_unavailable": "Could not restore the session from the server (network or temporary overload). Please retry later or refresh. Your local session id is kept.",
-    "toast.uploading_interrupt_send": "Media is uploading, so a new message can't be sent yet. I interrupted the current reply; press Enter after the upload finishes.",
-    "toast.media_all_filtered": "Only video or image files are supported.",
-    "toast.media_partial_filtered": "{n} unsupported file(s) were filtered; only video/image files will be uploaded.",
-    "toast.audio_not_supported": "Audio uploads are not supported yet (backend audio processing is not available).",
-    
-    // tools
-    "tool.card.default_name": "Tool call",
-    "tool.card.fallback_name": "MCP Tool",
-
-    "tool.preview.render_title": "Rendered preview",
-    "tool.preview.other_videos": "Other videos (click to preview)",
-    "tool.preview.videos": "Videos (click to preview)",
-    "tool.preview.images": "Images (click to preview)",
-    "tool.preview.audio": "Audio",
-    "tool.preview.listen": "Listen",
-    "tool.preview.split_shots": "Shot splitting results (click to preview)",
-
-    "tool.preview.btn_modal": "Open preview",
-    "tool.preview.btn_open": "Open",
-
-    "tool.preview.more_items": "{n} more not shown",
-    "tool.preview.more_audios": "{n} more audio clip(s) not shown",
-
-    "tool.preview.label.audio": "Audio {i}",
-    "tool.preview.label.video": "Video {i}",
-    "tool.preview.label.image": "Image {i}",
-    "tool.preview.label.shot": "Shot {i}",
-
-    "preview.unsupported": "This type can't be previewed inline:",
-    "preview.open_download": "Open/Download",
-  }
 };
-
-function __osNormLang(x) {
-  const s = String(x || "").trim().toLowerCase();
-  if (s === "en" || s.startsWith("en-")) return "en";
-  return "zh";
-}
-
-function __osLoadLang() {
-  try {
-    const v = localStorage.getItem(__OS_LANG_STORAGE_KEY);
-    return v ? __osNormLang(v) : null;
-  } catch {
-    return null;
-  }
-}
-
-function __osSaveLang(lang) {
-  try { localStorage.setItem(__OS_LANG_STORAGE_KEY, lang); } catch {}
-}
 
 function __osFormat(tpl, vars) {
   const s = String(tpl ?? "");
@@ -299,10 +122,7 @@ function __osFormat(tpl, vars) {
 }
 
 function __t(key, vars) {
-  const lang = __osNormLang(window.OPENSTORYLINE_LANG || "zh");
-  const table = __OS_I18N[lang] || __OS_I18N.zh;
-  const raw = (table && table[key] != null) ? table[key] : (__OS_I18N.zh[key] ?? key);
-  return __osFormat(raw, vars);
+  return __osFormat(__OS_I18N.zh[key] ?? key, vars);
 }
 
 function __applyI18n(root = document) {
@@ -333,161 +153,7 @@ function __applyI18n(root = document) {
   });
 }
 
-// Provider 动态字段 placeholder（suffix）重渲染：
-// - 创建 input 时会写入 data-os-ph-base / data-os-ph-suffix
-function __rerenderProviderFieldPlaceholders(root = document) {
-  root.querySelectorAll("input[data-os-ph-base]").forEach((el) => {
-    const base = String(el.getAttribute("data-os-ph-base") || "");
-    const needSuffix = el.getAttribute("data-os-ph-suffix") === "1";
-    el.setAttribute("placeholder", needSuffix ? `${base}${__t("sidebar.tts_field_suffix")}` : base);
-  });
-}
-
-function __osApplyHelpLinks(root = document) {
-  const lang = __osNormLang(window.OPENSTORYLINE_LANG || "zh");
-  const nodes = (root || document).querySelectorAll(".sidebar-help[data-help-zh], .sidebar-help[data-help-en]");
-
-  nodes.forEach((a) => {
-    const zh = a.getAttribute("data-help-zh") || "";
-    const en = a.getAttribute("data-help-en") || "";
-    const href = (lang === "en") ? (en || zh) : (zh || en);
-    if (href) a.setAttribute("href", href);
-  });
-}
-
-function __osApplyTooltipLinks(root = document) {
-  const lang = __osNormLang(window.OPENSTORYLINE_LANG || "zh");
-
-  const nodes = (root || document).querySelectorAll(
-    ".sidebar-help-tooltip-link[data-terms-zh], .sidebar-help-tooltip-link[data-terms-en], " +
-    ".sidebar-help-tooltip-link[data-pexels-home-zh], .sidebar-help-tooltip-link[data-pexels-home-en]"
-  );
-
-  const pickHref = (el) => {
-    const homeZh = el.getAttribute("data-pexels-home-zh") || "";
-    const homeEn = el.getAttribute("data-pexels-home-en") || "";
-    const termsZh = el.getAttribute("data-terms-zh") || "";
-    const termsEn = el.getAttribute("data-terms-en") || "";
-
-    const zh = homeZh || termsZh;
-    const en = homeEn || termsEn;
-
-    return (lang === "en") ? (en || zh) : (zh || en);
-  };
-
-  const open = (el, ev) => {
-    if (ev) {
-      ev.preventDefault();
-      ev.stopPropagation();
-    }
-    const href = pickHref(el);
-    if (!href) return;
-    window.open(href, "_blank", "noopener,noreferrer");
-  };
-
-  nodes.forEach((el) => {
-    if (el.__osTooltipLinkBound) return;
-    el.__osTooltipLinkBound = true;
-
-    el.addEventListener("click", (e) => open(el, e), true);
-
-    el.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") open(el, e);
-    }, true);
-  });
-}
-
-function __osEnsureLeadingSlash(s) {
-  s = String(s ?? "").trim();
-  if (!s) return "";
-  return s.startsWith("/") ? s : ("/" + s);
-}
-
-
-function __osAppendToCurrentUrl(suffix) {
-  const suf = __osEnsureLeadingSlash(suffix);
-  if (!suf) return "";
-
-  const u = new URL(window.location.href);
-
-  const h = String(u.hash || "");
-  if (h.startsWith("#/") || h.startsWith("#!/")) {
-    const isBang = h.startsWith("#!/");
-    const route = isBang ? h.slice(2) : h.slice(1); // "/xxx..."
-    const routeNoTrail = route.replace(/\/+$/, "");
-
-    if (routeNoTrail.endsWith(suf)) return `${u.origin}${u.pathname}${isBang ? "#!" : "#"}${routeNoTrail}`;
-
-    return `${u.origin}${u.pathname}${isBang ? "#!" : "#"}${routeNoTrail}${suf}`;
-  }
-  u.search = "";
-  u.hash = "";
-
-  let path = u.pathname || "/";
-
-  if (!path.endsWith("/")) {
-    const last = path.split("/").pop() || "";
-    if (last.includes(".")) {
-      path = path.slice(0, path.length - last.length); // 留下末尾的 "/"
-    }
-  }
-
-  const base = `${u.origin}${path}`.replace(/\/+$/, "");
-  return `${base}${suf}`;
-}
-
-function __osApplyTopbarLinks(root = document) {
-  const lang = __osNormLang(window.OPENSTORYLINE_LANG || "zh");
-  const nodes = (root || document).querySelectorAll(
-    ".topbar-link[data-link-zh], .topbar-link[data-link-en], .topbar-link[data-link-suffix], .topbar-link[data-link-suffix-zh], .topbar-link[data-link-suffix-en]"
-  );
-
-  nodes.forEach((a) => {
-    // 1) 动态 suffix：优先
-    const sufZh = a.getAttribute("data-link-suffix-zh") || "";
-    const sufEn = a.getAttribute("data-link-suffix-en") || "";
-    const suf = a.getAttribute("data-link-suffix") || "";
-
-    const pickedSuffix = (lang === "en") ? (sufEn || sufZh || suf) : (sufZh || sufEn || suf);
-    if (pickedSuffix) {
-      const href = __osAppendToCurrentUrl(pickedSuffix);
-      if (href) a.setAttribute("href", href);
-      return;
-    }
-
-    // 2) 静态 zh/en URL
-    const zh = a.getAttribute("data-link-zh") || "";
-    const en = a.getAttribute("data-link-en") || "";
-    const href = (lang === "en") ? (en || zh) : (zh || en);
-    if (href) a.setAttribute("href", href);
-  });
-}
-
-
-function __applyLang(lang, { persist = true } = {}) {
-  const v = __osNormLang(lang);
-  window.OPENSTORYLINE_LANG = v;
-
-  if (persist) __osSaveLang(v);
-
-  document.body.classList.toggle("lang-en", v === "en");
-  document.body.classList.toggle("lang-zh", v === "zh");
-  document.documentElement.lang = (v === "en") ? "en" : "zh-CN";
-
-  __applyI18n(document);
-  __rerenderProviderFieldPlaceholders(document);
-  __osApplyHelpLinks(document);
-  __osApplyTopbarLinks(document);
-  __osApplyTooltipLinks(document);
-}
-
-// init once
-(() => {
-  const stored = __osLoadLang();
-  const initial = stored || __osNormLang(document.documentElement.lang || "zh");
-  __applyLang(initial, { persist: stored != null }); // 有存储就保留；没存储就不写入
-})();
-
+__applyI18n();
 
 /** Thrown by ApiClient for HTTP failures; callers use `status` (e.g. 404 vs transient). */
 class HttpError extends Error {
@@ -527,10 +193,9 @@ class ApiClient {
     return await r.json();
   }
 
-  async getProviderUiSchema(kind) {
-    const r = await fetch(`/api/meta/${encodeURIComponent(kind)}`, { method: "GET" });
-    if (!r.ok) throw new Error(await this._readFetchError(r));
-    return await r.json(); // { default_provider, providers:[...] }
+  async deleteSession(sessionId) {
+    const r = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
+    if (!r.ok && r.status !== 404) throw new HttpError(await this._readFetchError(r), r.status);
   }
 
   async cancelTurn(sessionId) {
@@ -781,7 +446,6 @@ class ChatUI {
     this._bindScrollJumpBtn();
     this._bindScrollWatcher();
 
-    this._toastI18n = null;
   }
 
   setSessionId(sessionId) {
@@ -797,33 +461,12 @@ class ChatUI {
   }
 
   showToast(text) {
-    this._toastI18n = null;
     this._setToastText(text);
   }
 
   showToastI18n(key, vars) {
-    this._toastI18n = { key: String(key || ""), vars: vars || {} };
     this._setToastText(__t(key, vars));
   }
-
-  rerenderToast() {
-    if (!this.toastEl || this.toastEl.classList.contains("hidden")) return;
-    if (!this._toastI18n || !this._toastI18n.key) return;
-    this._setToastText(__t(this._toastI18n.key, this._toastI18n.vars));
-  }
-
-  rerenderAssistantPlaceholder() {
-    const cur = this.currentAssistant;
-    if (!cur || !cur.bubbleEl) return;
-
-    if ((cur.rawText || "").trim()) return;
-
-    const key = cur._placeholderKey;
-    if (!key) return;
-
-    this.setBubbleContent(cur.bubbleEl, __t(key));
-  }
-
 
   hideToast() {
     this.toastEl.classList.add("hidden");
@@ -854,6 +497,7 @@ class ChatUI {
 
   scrollToBottom({ behavior = "smooth" } = {}) {
     requestAnimationFrame(() => {
+      if (this.chatEl.closest("[hidden]")) return;
       window.scrollTo({ top: this._docScrollHeight(), behavior });
     });
   }
@@ -1073,8 +717,6 @@ class ChatUI {
   }
 
 
-
-
   _normalizeStreamingMarkdown(s) {
     s = String(s ?? "").replace(/\r\n?/g, "\n");
 
@@ -1238,9 +880,7 @@ class ChatUI {
       if (typeof hit === "string") return String(hit);
 
       if (hit && typeof hit === "object") {
-        const lang = __osNormLang(window.OPENSTORYLINE_LANG || "zh");
-        const v = hit[lang] ?? hit.zh ?? hit.en;
-        if (v != null) return String(v);
+        if (hit.zh != null) return String(hit.zh);
       }
     }
 
@@ -1523,6 +1163,10 @@ class ChatUI {
     }
 
     const st = this._normToolState(merged.state);
+    const isRenderTool = /(?:^|[._])render_video$/i.test(merged.name);
+    const message = isRenderTool && /^rendering \d+(?:\.\d+)?%$/i.test(merged.message)
+      ? "" : merged.message;
+    dom.pctEl.hidden = isRenderTool;
 
     const displayName = this._toolDisplayName(merged.server, merged.name);
     dom.nameEl.textContent = displayName;
@@ -1547,9 +1191,9 @@ class ChatUI {
     if (st === "running") {
       dom.progRow.style.display = "flex";
 
-      if (merged.message) {
+      if (message) {
         dom.argsPreviewEl.style.display = "block";
-        dom.argsPreviewEl.textContent = merged.message;
+        dom.argsPreviewEl.textContent = message;
       } else {
         dom.argsPreviewEl.style.display = "none";
         dom.argsPreviewEl.textContent = "";
@@ -1584,7 +1228,7 @@ class ChatUI {
     // 展开体内容（完整展示参数/消息/结果摘要）
     const lines = [];
     if (merged.args != null) lines.push(`args = ${JSON.stringify(merged.args, null, 2)}`);
-    if (merged.message) lines.push(`message: ${merged.message}`);
+    if (message) lines.push(`message: ${message}`);
     if (merged.summary != null) {
       // 把“可见的 \n”解码成真实换行
       const unescapeVisible = (s) => {
@@ -1629,19 +1273,6 @@ class ChatUI {
       this._removeToolMediaMessage(tool_call_id);
     }
   }
-
-  // 语言切换时：把已存在的 tool 卡片标题也刷新
-  rerenderToolCards() {
-    if (!this.toolDomById) return;
-
-    for (const [, dom] of this.toolDomById) {
-      const d = dom?.data || {};
-      if (dom?.nameEl) {
-        dom.nameEl.textContent = this._toolDisplayName(d.server, d.name);
-      }
-    }
-  }
-
   appendDevSummary(tool_call_id, { server, name, summary, is_error } = {}) {
     // 只有 developer mode 才输出
     if (!document.body.classList.contains("dev-mode")) return;
@@ -2053,7 +1684,6 @@ class ChatUI {
       return;
     }
 
-    const lang = __osNormLang(window.OPENSTORYLINE_LANG || "zh");
 
     let key = "";
     try {
@@ -2062,9 +1692,8 @@ class ChatUI {
       key = String(summary);
     }
 
-    const combinedKey = `${lang}::${key}`;
-    if (dom.preview._lastMediaKey === combinedKey) return;
-    dom.preview._lastMediaKey = combinedKey;
+    if (dom.preview._lastMediaKey === key) return;
+    dom.preview._lastMediaKey = key;
 
     const media = this._extractMediaItemsFromSummary(summary);
     if (!media.length) {
@@ -2294,19 +1923,6 @@ class ChatUI {
     this.modalContent.innerHTML = "";
   }
 
-  rerenderToolMediaPreviews() {
-    if (!this.toolMediaDomById) return;
-
-    for (const [tool_call_id, mediaDom] of this.toolMediaDomById) {
-      const toolDom = this.toolDomById && this.toolDomById.get(tool_call_id);
-      const merged = toolDom && toolDom.data;
-      if (!mediaDom || !mediaDom.preview || !merged) continue;
-
-      this._renderToolMediaPreview({ preview: mediaDom.preview, details: null }, merged);
-    }
-  }
-
-
   bindModalClose() {
     // 防止重复绑定（openPreview 里也会兜底调用一次）
     if (this._modalBound) return;
@@ -2380,21 +1996,13 @@ class App {
     this.sessionId = null;
     this.sessionHistory = [];
     this.pendingMedia = [];
+    this.projectAttachments = new Map();
+    this.projectResults = new Map();
+    this.workspaceTabs = [...document.querySelectorAll("[data-workspace-tab]")];
+    this.workspaceUpload = $("#workspaceUpload");
+    this.workspaceUploadOptions = $("#workspaceUploadOptions");
+    this.workspaceChatScroll = 0;
 
-    this.llmSelect = $("#llmModelSelect");
-    this.vlmSelect = $("#vlmModelSelect");
-
-    this.llmModels = [];
-    this.vlmModels = [];
-
-    this.llmModel = null;
-    this.vlmModel = null;
-
-    // custom model section
-    this.customLlmSection = $("#customLlmSection");
-    this.customVlmSection = $("#customVlmSection");
-
-    // Custom model UI
     this.customLlmModel = $("#customLlmModel");
     this.customLlmBaseUrl = $("#customLlmBaseUrl");
     this.customLlmApiKey = $("#customLlmApiKey");
@@ -2402,57 +2010,18 @@ class App {
     this.customVlmBaseUrl = $("#customVlmBaseUrl");
     this.customVlmApiKey = $("#customVlmApiKey");
 
-    // Provider config UI
-    this.ttsBox = $("#ttsBox");
-    this.ttsProviderSelect = $("#ttsProviderSelect");
-    this.ttsProviderFieldsHost = $("#ttsProviderFields");
-    this.aiTransitionBox = $("#aiTransitionBox");
-    this.aiTransitionProviderSelect = $("#aiTransitionProviderSelect");
-    this.aiTransitionProviderFieldsHost = $("#aiTransitionProviderFields");
-    this.providerUiSchemas = {
-      tts: null,
-      ai_transition: null,
-    };
-    this.providerPanels = {
-      tts: {
-        box: this.ttsBox,
-        select: this.ttsProviderSelect,
-        host: this.ttsProviderFieldsHost,
-        persistPrefix: "sidebar.tts",
-        defaultTextKey: "sidebar.tts_default",
-        showDefaultOption: true,
-      },
-      ai_transition: {
-        box: this.aiTransitionBox,
-        select: this.aiTransitionProviderSelect,
-        host: this.aiTransitionProviderFieldsHost,
-        persistPrefix: "sidebar.ai_transition",
-        defaultTextKey: "sidebar.ai_transition_default",
-        showDefaultOption: false,
-      },
-    };
-
-    // Pexels UI
-    this.pexelsBox = $("#pexelsBox");
-    this.pexelsKeyModeSelect = $("#pexelsKeyModeSelect");
-    this.pexelsCustomKeyBox = $("#pexelsCustomKeyBox");
-    this.pexelsApiKeyInput = $("#pexelsApiKeyInput");
-
     this.limits = {
-      max_media_per_session: 30,
-      max_pending_media_per_session: 30,
+      max_media_per_session: DEFAULT_MEDIA_LIMIT,
+      max_pending_media_per_session: DEFAULT_MEDIA_LIMIT,
       upload_chunk_bytes: 8 * 1024 * 1024,
     };
 
     this.localObjectUrlByMediaId = new Map();
 
     this.fileInput = $("#fileInput");
-    this.uploadBtn = $("#uploadBtn");
+    this.folderInput = $("#folderInput");
     this.promptInput = $("#promptInput");
     this.sendBtn = $("#sendBtn");
-    this.quickPromptBtn = $("#quickPromptBtn");
-    this._quickPromptIdx = 0;
-    this.sidebarToggleBtn = $("#sidebarToggle");
     this.createDialogBtn = $("#createDialogBtn");
     this.devbarToggleBtn = $("#devbarToggle");
     this.devbarEl = $("#devbar");
@@ -2479,21 +2048,17 @@ class App {
     this._switchLockUntilAssistantStart = false;
     this._switchLockTimer = 0;
 
-    this.langToggle = $("#langToggle");
-    this.lang = __osNormLang(window.OPENSTORYLINE_LANG || "zh");
-
-    this._langWasStored = (__osLoadLang() != null);
 
   }
 
-  _showSwitchWhileStreamingToast() {
+  _showBlockedProjectSwitchToast() {
     if (!this.ui || !this.ui.showToastI18n) return;
-    this.ui.showToastI18n("toast.switch_while_streaming", {});
+    this.ui.showToastI18n(this.uploading ? "workspace.uploading_switch" : "toast.switch_while_streaming", {});
     setTimeout(() => this.ui.hideToast(), 1800);
   }
 
   _isSwitchBlocked() {
-    return !!this.streaming || !!this._switchLockUntilAssistantStart;
+    return this.uploading || this.streaming || this._switchLockUntilAssistantStart;
   }
 
   _setSwitchLock() {
@@ -2525,9 +2090,7 @@ class App {
   }
 
   /**
-   * Restore `saved` session id from the server. Retries transient failures so a short
-   * network blip does not immediately fall through to `newSession()` (which would
-   * overwrite SESSION_ID_KEY with a new id).
+   * Restore a saved project and discard empty placeholders left by older versions.
    * @returns {Promise<'restored'|'missing'|'unavailable'>}
    */
   async _bootstrapRestoreSavedSession(saved) {
@@ -2536,16 +2099,18 @@ class App {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
         const snap = await this.api.getSession(saved);
+        const project = this._getSessionHistoryItem(saved);
+        const stats = snap.stats;
+        if (!project?.explicitly_created && !project?.name && !project?.has_user && this._isNewChatTitle(project?.title)
+            && stats?.media_count === 0 && !stats.inflight_uploads && !snap.turn_running
+            && !snap.pending_media?.length && !this._snapshotHistory(snap).length) {
+          return "missing";
+        }
         await this.useSession(saved, snap);
         return "restored";
       } catch (err) {
         lastErr = err;
-        if (isSessionNotFoundError(err)) {
-          localStorage.removeItem(SESSION_ID_KEY);
-          this._removeSessionFromHistory(saved);
-          this._renderSessionHistory();
-          return "missing";
-        }
+        if (isSessionNotFoundError(err)) return "missing";
         if (attempt < maxAttempts - 1 && isRetryableSessionLoadError(err)) {
           await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
           continue;
@@ -2563,40 +2128,30 @@ class App {
   }
 
   async bootstrap() {
-    // this.restoreSidebarState();
-    // this.restoreDevbarState();
     this.ui.bindModalClose();
     this.bindUI();
-    this._setLang(this.lang, { persist: false, syncServer: false });
-    await this.loadProviderUiSchema("tts");
-    await this.loadProviderUiSchema("ai_transition");
+    this.createDialogBtn.disabled = true;
+    try {
+      this.sessionHistory = this._loadSessionHistory();
 
-    // 先加载本地会话列表
-    this.sessionHistory = this._loadSessionHistory();
-    this._renderSessionHistory();
-
-    // 复用 localStorage 当前会话；如果失效就创建新 session
-    const saved = localStorage.getItem(SESSION_ID_KEY);
-    if (saved) {
+      const saved = localStorage.getItem(SESSION_ID_KEY);
+      if (!saved) return;
       const st = await this._bootstrapRestoreSavedSession(saved);
-      if (st === "restored") return;
-      if (st === "unavailable") {
-        if (this.ui && this.ui.showToastI18n) {
-          this.ui.showToastI18n("toast.session_restore_unavailable", {});
-          setTimeout(() => {
-            try {
-              this.ui.hideToast();
-            } catch {}
-          }, 4500);
-        }
-        const lang = __osNormLang(this.lang || "zh");
-        await this.useSession(saved, { history: [], lang, pending_media: [] });
-        this._scheduleRecoveryPoll(600);
-        return;
+      if (st === "missing") {
+        localStorage.removeItem(SESSION_ID_KEY);
+        this._removeSessionFromHistory(saved);
       }
+      if (st === "unavailable") {
+        this.ui.showToastI18n("toast.session_restore_unavailable", {});
+        setTimeout(() => this.ui.hideToast(), 4500);
+        await this.useSession(saved, { history: [], pending_media: [] });
+        this._scheduleRecoveryPoll(600);
+      }
+    } finally {
+      this._renderSessionHistory(this.sessionId);
+      this._updateComposerDisabledState();
+      this.createDialogBtn.disabled = false;
     }
-
-    await this.newSession();
   }
 
   // ----- Session history (localStorage, per-browser) -----
@@ -2613,12 +2168,14 @@ class App {
         if (!item || typeof item !== "object") continue;
         const id = String(item.id || "").trim();
         if (!id) continue;
+        const name = typeof item.name === "string" ? item.name.trim() : "";
         const title = String(item.title || "").trim();
         const created_at = Number(item.created_at || Date.now());
         const updated_at = Number(item.updated_at || created_at);
         const last_preview = String(item.last_preview || "").trim();
         const has_user = !!item.has_user;
-        out.push({ id, title, created_at, updated_at, last_preview, has_user });
+        const explicitly_created = item.explicitly_created === true;
+        out.push({ id, name, title, created_at, updated_at, last_preview, has_user, explicitly_created });
       }
       return out;
     } catch {
@@ -2629,20 +2186,18 @@ class App {
   _saveSessionHistory(list) {
     if (!Array.isArray(list)) return;
     try {
-      // 根据 created_at 倒序排序再裁剪，确保持久化里保留“最新的 50 个会话”，并与 UI 排序一致
+      // 项目名称参与重名检查，保留全部项目记录。
       const sorted = list
         .slice()
         .sort((a, b) => (Number(b?.created_at) || 0) - (Number(a?.created_at) || 0));
-      const trimmed = sorted.slice(0, 50);
-      localStorage.setItem(SESSION_LIST_KEY, JSON.stringify(trimmed));
+      localStorage.setItem(SESSION_LIST_KEY, JSON.stringify(sorted));
     } catch {
       // 忽略存储错误（Safari 无痕等）
     }
   }
 
   _newChatTitle() {
-    const lang = __osNormLang(this.lang || "zh");
-    return (lang === "en") ? "New chat" : "新对话";
+    return "新对话";
   }
 
   _isNewChatTitle(title) {
@@ -2694,7 +2249,7 @@ class App {
   _upsertSessionHistoryFromSnapshot(sessionId, snapshot) {
     const sid = String(sessionId || "").trim();
     if (!sid) return;
-    if (!Array.isArray(this.sessionHistory)) this.sessionHistory = [];
+    this.sessionHistory = this._loadSessionHistory();
 
     const now = Date.now();
     const title = this._deriveSessionTitle(snapshot, sid);
@@ -2751,15 +2306,7 @@ class App {
 
     this.sessionId = sid;
 
-    const snapLang = snapshot && snapshot.lang;
-    if (!this._langWasStored && snapLang) {
-      this._setLang(snapLang, { persist: true, syncServer: false });
-    } else {
-      this._setLang(this.lang, { persist: false, syncServer: false });
-    }
-
     this.applySnapshotLimits(snapshot);
-    this.applySnapshotModels(snapshot);
     localStorage.setItem(SESSION_ID_KEY, sid);
 
     this._upsertSessionHistoryFromSnapshot(sid, snapshot);
@@ -2847,6 +2394,12 @@ class App {
     if (!snapshot || typeof snapshot !== "object") return;
     this._applySnapshotMeta(snapshot.session_id || this.sessionId, snapshot);
     if (replayHistory) this._replaySnapshotHistory(snapshot);
+    this.projectAttachments.clear();
+    this.projectResults.clear();
+    for (const item of this._snapshotHistory(snapshot)) {
+      if (item?.role === "user") this.trackProjectAttachments(item.attachments);
+      if (item?.role === "tool" && item.state === "success") this.trackProjectResult(item);
+    }
     this.setPending(snapshot.pending_media || []);
     this._syncStreamingStateFromSnapshot(snapshot);
   }
@@ -2903,7 +2456,8 @@ class App {
 
   _removeSessionFromHistory(sessionId) {
     const sid = String(sessionId || "").trim();
-    if (!sid || !Array.isArray(this.sessionHistory)) return;
+    if (!sid) return;
+    this.sessionHistory = this._loadSessionHistory();
     const next = this.sessionHistory.filter((item) => item.id !== sid);
     if (next.length === this.sessionHistory.length) return;
     this.sessionHistory = next;
@@ -2914,89 +2468,66 @@ class App {
     const host = this.sessionHistoryListEl || $("#sessionHistoryList");
     if (!host) return;
 
-    host.innerHTML = "";
+    const activeProject = this._getSessionHistoryItem(activeId);
+    const projectTitle = $("#workspaceProjectTitle");
+    projectTitle.textContent = activeProject ? this.projectTitle(activeProject) : "";
+    $("#workspaceProjectHeader").hidden = !activeProject;
+    $("#editorProjectHint").textContent = __t(activeProject ? "workspace.start_help" : "workspace.start_no_project");
+    $("#projectMediaHint").textContent = __t(activeProject ? "workspace.no_media_help" : "workspace.media_no_project");
 
-    const list = Array.isArray(this.sessionHistory) ? this.sessionHistory.slice() : [];
+    const list = this.sessionHistory.filter((item) => item?.id);
     if (!list.length) {
       const empty = document.createElement("div");
       empty.className = "session-history-empty";
-      empty.textContent = __t("sidebar.history_empty");
-      host.appendChild(empty);
+      empty.textContent = __t("workspace.no_projects");
+      host.replaceChildren(empty);
       return;
     }
 
     // 始终按创建时间倒序展示，点击切换会话不会改变顺序
     list.sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
 
-    for (const item of list) {
-      if (!item || !item.id) continue;
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "session-history-item";
-      btn.dataset.sessionId = String(item.id);
-      if (activeId && String(activeId) === String(item.id)) {
-        btn.classList.add("is-active");
+    host.querySelector(".session-history-empty")?.remove();
+    const existing = new Map(Array.from(host.children, (row) => [row.dataset.projectRow, row]));
+    for (const [index, item] of list.entries()) {
+      const title = this.projectTitle(item);
+      let row = existing.get(item.id);
+      if (!row) {
+        row = document.createElement("div");
+        row.dataset.projectRow = item.id;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "session-history-item";
+        btn.dataset.sessionId = item.id;
+        btn.setAttribute("aria-keyshortcuts", "F2 Shift+F10");
+        const titleEl = document.createElement("span");
+        titleEl.className = "session-history-title";
+        btn.appendChild(titleEl);
+        row.appendChild(btn);
       }
-
-      const titleEl = document.createElement("div");
-      titleEl.className = "session-history-title";
-      titleEl.textContent = item.title || this._newChatTitle();
-      btn.appendChild(titleEl);
-
-      if (item.last_preview) {
-        const metaEl = document.createElement("div");
-        metaEl.className = "session-history-meta";
-        metaEl.textContent = item.last_preview;
-        btn.appendChild(metaEl);
-      }
-
-      host.appendChild(btn);
+      const btn = row.firstElementChild;
+      const isActive = activeId === item.id;
+      btn.classList.toggle("is-active", isActive);
+      if (isActive) btn.setAttribute("aria-current", "true");
+      else btn.removeAttribute("aria-current");
+      const titleEl = btn.firstElementChild;
+      if (titleEl.textContent !== title) titleEl.textContent = title;
+      if (btn.title !== title) btn.title = title;
+      if (host.children[index] !== row) host.insertBefore(row, host.children[index] ?? null);
+      existing.delete(item.id);
     }
+    for (const btn of existing.values()) btn.remove();
+  }
+
+  projectTitle(item) {
+    if (item?.name) return item.name;
+    return this._isNewChatTitle(item?.title) ? __t("workspace.untitled") : item.title;
   }
 
   _getSessionHistoryItem(sessionId) {
     const sid = String(sessionId || "").trim();
     if (!sid || !Array.isArray(this.sessionHistory)) return null;
     return this.sessionHistory.find((x) => x && x.id === sid) || null;
-  }
-
-  _isCurrentSessionBlank() {
-    if (!this.sessionId) return false;
-    const item = this._getSessionHistoryItem(this.sessionId);
-    const hasUser = !!(item && item.has_user);
-    // “新对话/草稿会话”的判定：只看是否出现过用户消息。
-    // 说明：上传了素材但还没发送第一条消息时，仍然应该被视为同一个“新对话”，避免无限创建多个新会话。
-    return !hasUser;
-  }
-
-  _findAnyBlankSessionId() {
-    if (!Array.isArray(this.sessionHistory) || !this.sessionHistory.length) return null;
-    // 复用“最新的空会话”，保证“全局只保留一个新对话”的交互更符合直觉
-    const blanks = this.sessionHistory
-      .filter((it) => it && !it.has_user && it.id)
-      .slice()
-      .sort((a, b) => (Number(b.created_at) || 0) - (Number(a.created_at) || 0));
-    return blanks.length ? String(blanks[0].id || "") : null;
-  }
-
-  _touchBlankSessionAsNewChat(sessionId) {
-    const sid = String(sessionId || "").trim();
-    if (!sid) return;
-    const now = Date.now();
-    const next = (Array.isArray(this.sessionHistory) ? this.sessionHistory : []).map((it) => {
-      if (!it || it.id !== sid) return it;
-      return {
-        ...it,
-        title: this._newChatTitle(),
-        last_preview: "",
-        has_user: false,
-        created_at: now, // 视为“新对话”，刷新创建时间使其成为最新
-        updated_at: now,
-      };
-    });
-    this.sessionHistory = next;
-    this._saveSessionHistory(this.sessionHistory);
-    this._renderSessionHistory(this.sessionId);
   }
 
   _handleMissingSessionOnClick(sessionId) {
@@ -3007,10 +2538,7 @@ class App {
     this._removeSessionFromHistory(sid);
     this._renderSessionHistory(this.sessionId);
 
-    const lang = __osNormLang(this.lang || "zh");
-    const msg = (lang === "en")
-      ? "This chat has expired or is no longer available and has been removed from history."
-      : "该会话已失效或不可用，已从历史列表中移除。";
+    const msg = "该会话已失效或不可用，已从历史列表中移除。";
     if (this.ui && typeof this.ui.showToast === "function") {
       this.ui.showToast(msg);
       setTimeout(() => this.ui.hideToast(), 2000);
@@ -3025,7 +2553,7 @@ class App {
     const preview = text ? (text.length > 40 ? text.slice(0, 40) + "…" : text) : "";
     const now = Date.now();
 
-    if (!Array.isArray(this.sessionHistory)) this.sessionHistory = [];
+    this.sessionHistory = this._loadSessionHistory();
 
     let found = false;
     const next = this.sessionHistory.map((it) => {
@@ -3074,125 +2602,6 @@ class App {
       el.classList.remove("flash");
     }, 160);
   }
-
-  _getProviderPanel(kind) {
-    return this.providerPanels?.[kind] || null;
-  }
-
-  async loadProviderUiSchema(kind) {
-    const panel = this._getProviderPanel(kind);
-    if (!panel) return;
-
-    let schema = null;
-    try {
-      schema = await this.api.getProviderUiSchema(kind);
-    } catch (e) {
-      console.warn(`[${kind}] failed to load /api/meta/${kind}:`, e);
-    }
-
-    this.providerUiSchemas[kind] = schema;
-    this._renderProviderUiFromSchema(kind, schema);
-  }
-
-  _renderProviderUiFromSchema(kind, schema) {
-    const panel = this._getProviderPanel(kind);
-    if (!panel || !panel.select || !panel.host) return;
-
-    const providers = (schema && Array.isArray(schema.providers)) ? schema.providers : [];
-    const before = String(panel.select.value || "").trim();
-
-    panel.select.innerHTML = "";
-    if (panel.showDefaultOption) {
-      const opt0 = document.createElement("option");
-      opt0.value = "";
-      opt0.textContent = __t(panel.defaultTextKey);
-      panel.select.appendChild(opt0);
-    }
-
-    for (const v of providers) {
-      const provider = String(v?.provider || "").trim();
-      if (!provider) continue;
-      const label = String(v?.label || provider);
-
-      const opt = document.createElement("option");
-      opt.value = provider;
-      opt.textContent = label;
-      panel.select.appendChild(opt);
-    }
-
-    panel.host.innerHTML = "";
-
-    for (const v of providers) {
-      const provider = String(v?.provider || "").trim();
-      if (!provider) continue;
-
-      const block = document.createElement("div");
-      block.className = "sidebar-tts-fields hidden";
-      block.dataset.providerKind = kind;
-      block.dataset.providerName = provider;
-
-      const fields = Array.isArray(v?.fields) ? v.fields : [];
-
-      for (const f of fields) {
-        const key = String(f?.key || "").trim();
-        if (!key) continue;
-
-        const label = String(f?.label || key).trim();
-
-        // const required = !!f?.required;
-        const secret = !!f?.secret;
-
-        const input = document.createElement("input");
-        input.className = "sidebar-input";
-        input.type = secret ? "password" : "text";
-        input.autocomplete = "off";
-        const basePh = String(f?.placeholder || label).trim();
-        const needSuffix = !f?.placeholder; // 仅当 schema 没给 placeholder 时，加“留空使用默认”的 suffix
-
-        input.setAttribute("data-os-ph-base", basePh);
-        input.setAttribute("data-os-ph-suffix", needSuffix ? "1" : "0");
-
-        const ph = needSuffix ? `${basePh}${__t("sidebar.tts_field_suffix")}` : basePh;
-        input.placeholder = ph;
-
-        input.setAttribute("data-os-persist", `${panel.persistPrefix}.${provider}.${key}`);
-
-        input.dataset.providerKey = key;
-
-        block.appendChild(input);
-      }
-
-      panel.host.appendChild(block);
-    }
-
-    try { __osHydratePersistedFields(panel.box || document); } catch {}
-    try { __osBindPersistedFields(panel.box || document); } catch {}
-
-    if (before) {
-      panel.select.value = before;
-    } else if (!panel.showDefaultOption && providers.length > 0) {
-      const firstProvider = String(providers[0]?.provider || "").trim();
-      panel.select.value = firstProvider;
-    } else {
-      panel.select.value = "";
-    }
-
-    try { panel.select.dispatchEvent(new Event("change", { bubbles: true })); } catch {}
-  }
-
-  // restoreSidebarState() {
-  //   const v = localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
-
-  //   if (v === null) {
-  //   // 首次访问：默认收起，并写入本地存储（后续刷新保持一致）
-  //     document.body.classList.add("sidebar-collapsed");
-  //     localStorage.setItem(SIDEBAR_COLLAPSED_KEY, "1");
-  //     return;
-  //   }
-
-  //   // 已有配置：1 收起，0 展开
-  //   document.body.classList.toggle("sidebar-collapsed", v === "1");
-  // }
 
   // restoreDevbarState() {
   //   const v = localStorage.getItem(DEVBAR_COLLAPSED_KEY);
@@ -3261,59 +2670,116 @@ class App {
     }
   }
 
-  toggleSidebar() {
-    document.body.classList.toggle("sidebar-collapsed");
-    // const collapsed = document.body.classList.contains("sidebar-collapsed");
-    // localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? "1" : "0");
-  }
+  setWorkspace(name, { focus = false } = {}) {
+    const current = document.body.dataset.workspace;
+    const activeTab = this.workspaceTabs.find((tab) => tab.dataset.workspaceTab === name);
+    if (!activeTab) return;
 
-  _setLang(lang, { persist = true, syncServer = true } = {}) {
-    const v = __osNormLang(lang);
-    if (!v) return;
+    if (current !== name) {
+      if (current === "edit") this.workspaceChatScroll = window.scrollY;
+      if (current === "media") this._setUploadOptionsOpen(false);
+      if (current === "results") {
+        for (const video of $("#workspaceResultsList").querySelectorAll("video")) video.pause();
+      }
+      document.body.dataset.workspace = name;
 
-    __applyLang(v, { persist });
+      for (const tab of this.workspaceTabs) {
+        const selected = tab === activeTab;
+        tab.setAttribute("aria-selected", String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+        document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
+      }
 
-    this.lang = v;
-    if (persist) this._langWasStored = true;
-
-    if (this.langToggle) this.langToggle.checked = (v === "en");
-
-    this._rerenderLangDynamicBits();
-
-    if (this.ui && typeof this.ui.rerenderToast === "function") {
-      this.ui.rerenderToast();
+      this.renderProjectWorkspace();
+      window.scrollTo(0, name === "edit" ? this.workspaceChatScroll : 0);
+      if (name === "edit") this._autosizePrompt();
     }
 
-    try { this.ui?.rerenderAssistantPlaceholder?.(); } catch {}
-    try { this.ui?.rerenderToolCards?.(); } catch {}
-    try { this.ui?.rerenderToolMediaPreviews?.(); } catch {}
-
-    if (syncServer) this._pushLangToServer();
+    if (focus) activeTab.focus();
   }
 
-  _rerenderLangDynamicBits() {
-    const apply = (sel) => {
-      if (!sel) return;
-      const opt = sel.querySelector(`option[value="${CUSTOM_MODEL_KEY}"]`);
-      if (opt) opt.textContent = __t("sidebar.use_custom_model");
-    };
-
-    apply(this.llmSelect);
-    apply(this.vlmSelect);
-
-    ["tts", "ai_transition"].forEach((kind) => {
-      const panel = this._getProviderPanel(kind);
-      if (!panel?.select || !panel.showDefaultOption) return;
-      const opt0 = panel.select.querySelector('option[value=""]');
-      if (opt0) opt0.textContent = __t(panel.defaultTextKey);
-    });
-
-    __rerenderProviderFieldPlaceholders(document);
+  trackProjectAttachments(items) {
+    for (const media of Array.isArray(items) ? items : []) {
+      if (media?.id && media.file_url) this.projectAttachments.set(media.id, media);
+    }
   }
 
-  _pushLangToServer() {
-    if (!this.ws) return;
-    this.ws.send("session.set_lang", { lang: this.lang });
+  trackProjectResult(tool) {
+    if (!/(?:^|[._])render_video$/i.test(tool?.name || "")) return false;
+    let added = false;
+    for (const item of this.ui._extractMediaItemsFromSummary(tool.summary)) {
+      if (item.kind !== "video" || this.projectResults.has(item.url)) continue;
+      this.projectResults.set(item.url, item);
+      added = true;
+    }
+    return added;
+  }
+
+  renderProjectWorkspace() {
+    const workspace = document.body.dataset.workspace;
+    if (workspace === "media") {
+      const media = new Map(this.projectAttachments);
+      for (const item of this.pendingMedia) media.set(item.id, item);
+      const list = $("#workspaceMediaList");
+      list.replaceChildren(...Array.from(media.values(), (item) => this.makeProjectMediaCard(item)));
+      $("#workspaceMediaEmpty").hidden = media.size > 0;
+    }
+    if (workspace === "results") {
+      const list = $("#workspaceResultsList");
+      list.replaceChildren(...Array.from(this.projectResults.values()).reverse().map((item) => this.makeProjectResultCard(item)));
+      $("#workspaceResultsEmpty").hidden = this.projectResults.size > 0;
+    }
+  }
+
+  makeProjectMediaCard(media) {
+    const preview = document.createElement("button");
+    preview.type = "button";
+    preview.className = "workspace-media-card";
+    const thumb = document.createElement("span");
+    thumb.className = "workspace-media-thumb";
+    const thumbUrl = media.thumb_url || (media.kind === "image" ? media.file_url : "");
+    if (thumbUrl) {
+      const img = document.createElement("img");
+      img.src = thumbUrl;
+      img.alt = "";
+      img.loading = "lazy";
+      thumb.append(img);
+    }
+    if (media.kind === "video") {
+      const play = document.createElement("span");
+      play.className = "workspace-media-play";
+      thumb.append(play);
+    }
+    const label = document.createElement("span");
+    label.className = "workspace-media-name";
+    label.textContent = media.name;
+    preview.title = media.name;
+    preview.append(thumb, label);
+    preview.addEventListener("click", () => this.ui.openPreview(media));
+    return preview;
+  }
+
+  makeProjectResultCard(item) {
+    const card = document.createElement("article");
+    card.className = "workspace-result-card";
+    const video = document.createElement("video");
+    video.controls = true;
+    video.playsInline = true;
+    video.preload = "metadata";
+    video.src = item.url;
+    const info = document.createElement("div");
+    info.className = "workspace-result-info";
+    const name = document.createElement("span");
+    name.className = "workspace-media-name";
+    name.textContent = item.name;
+    const link = document.createElement("a");
+    link.className = "workspace-button";
+    link.href = item.url;
+    link.download = item.name;
+    link.textContent = __t("workspace.download");
+    info.append(name, link);
+    card.append(video, info);
+    return card;
   }
 
   applySnapshotLimits(snapshot) {
@@ -3324,94 +2790,11 @@ class App {
     };
 
     this.limits = {
-      max_media_per_session: toInt(lim.max_media_per_session, this.limits.max_media_per_session || 30),
-      max_pending_media_per_session: toInt(lim.max_pending_media_per_session, this.limits.max_pending_media_per_session || 30),
+      max_media_per_session: toInt(lim.max_media_per_session, this.limits.max_media_per_session),
+      max_pending_media_per_session: toInt(lim.max_pending_media_per_session, this.limits.max_pending_media_per_session),
       upload_chunk_bytes: toInt(lim.upload_chunk_bytes, this.limits.upload_chunk_bytes || (8 * 1024 * 1024)),
     };
   }
-
-  applySnapshotModels(snapshot) {
-    const llmModels =
-      (snapshot && Array.isArray(snapshot.llm_models)) ? snapshot.llm_models :
-      (snapshot && Array.isArray(snapshot.chat_models)) ? snapshot.chat_models : [];
-
-    const llmCurrent =
-      (snapshot && typeof snapshot.llm_model_key === "string") ? snapshot.llm_model_key :
-      (snapshot && typeof snapshot.chat_model_key === "string") ? snapshot.chat_model_key : "";
-
-    const vlmModels = (snapshot && Array.isArray(snapshot.vlm_models)) ? snapshot.vlm_models : [];
-    const vlmCurrent = (snapshot && typeof snapshot.vlm_model_key === "string") ? snapshot.vlm_model_key : "";
-
-    // 确保至少有一个选项
-    const llmList = (llmModels && llmModels.length) ? llmModels.slice() : (llmCurrent ? [llmCurrent] : []);
-    const vlmList = (vlmModels && vlmModels.length) ? vlmModels.slice() : (vlmCurrent ? [vlmCurrent] : []);
-
-    this.llmModels = llmList;
-    this.vlmModels = vlmList;
-
-    // render LLM select
-    if (this.llmSelect) {
-      this.llmSelect.innerHTML = "";
-      for (const m of llmList) {
-        const opt = document.createElement("option");
-        opt.value = m;
-        opt.textContent = (m === CUSTOM_MODEL_KEY) ? __t("sidebar.use_custom_model") : m;
-        this.llmSelect.appendChild(opt);
-      }
-      let selected = "";
-      if (llmCurrent && llmList.includes(llmCurrent)) selected = llmCurrent;
-      else if (llmList.length) selected = llmList[0];
-      this.llmModel = selected || null;
-      if (this.llmModel) this.llmSelect.value = this.llmModel;
-    }
-
-    // render VLM select
-    if (this.vlmSelect) {
-      this.vlmSelect.innerHTML = "";
-      for (const m of vlmList) {
-        const opt = document.createElement("option");
-        opt.value = m;
-        opt.textContent = (m === CUSTOM_MODEL_KEY) ? __t("sidebar.use_custom_model") : m;
-        this.vlmSelect.appendChild(opt);
-      }
-      let selected = "";
-      if (vlmCurrent && vlmList.includes(vlmCurrent)) selected = vlmCurrent;
-      else if (vlmList.length) selected = vlmList[0];
-      this.vlmModel = selected || null;
-      if (this.vlmModel) this.vlmSelect.value = this.vlmModel;
-    }
-
-    this._syncConfigPanels();
-  }
-
-
-  _syncConfigPanels() {
-    const llmCustom = (this.llmModel === CUSTOM_MODEL_KEY);
-    const vlmCustom = (this.vlmModel === CUSTOM_MODEL_KEY);
-
-    if (this.customLlmSection) this.customLlmSection.classList.toggle("hidden", !llmCustom);
-    if (this.customVlmSection) this.customVlmSection.classList.toggle("hidden", !vlmCustom);
-
-    ["tts", "ai_transition"].forEach((kind) => {
-      const panel = this._getProviderPanel(kind);
-      if (!panel?.host) return;
-      const provider = panel.select ? String(panel.select.value || "").trim() : "";
-
-      panel.host.querySelectorAll(`[data-provider-kind="${kind}"][data-provider-name]`).forEach((el) => {
-        const v = String(el.dataset.providerName || "");
-        el.classList.toggle("hidden", !provider || v !== provider);
-      });
-    });
-
-    // ---- Pexels custom key show/hide ----
-    const pMode = (this.pexelsKeyModeSelect && this.pexelsKeyModeSelect.value)
-      ? String(this.pexelsKeyModeSelect.value).trim()
-      : "default";
-
-    const showCustomPexels = (pMode === "custom");
-    if (this.pexelsCustomKeyBox) this.pexelsCustomKeyBox.classList.toggle("hidden", !showCustomPexels);
-  }
-
 
   _readCustomModelsFromUI() {
     const s = (x) => String(x ?? "").trim();
@@ -3429,106 +2812,62 @@ class App {
     };
   }
 
-  _validateCustomModels(cfg, { needLlm = false, needVlm = false } = {}) {
-    const llm = cfg?.llm || {};
-    const vlm = cfg?.vlm || {};
-    const miss = (x) => !x || !String(x).trim();
+  _readServiceModel(panel) {
+    const fields = Object.fromEntries([...panel.querySelectorAll("[data-model-field]")]
+      .map(input => [input.dataset.modelField, input.value.trim()]));
+    if (!Object.values(fields).some(Boolean)) return {};
 
-    if (needLlm && (miss(llm.model) || miss(llm.base_url) || miss(llm.api_key))) {
-      return "custom llm config is incomplete: please fill in model/base_url/api_key";
+    const title = panel.querySelector(".sidebar-panel-title").textContent;
+    if (!fields.model || !fields.base_url || !fields.api_key) {
+      return { error: `请在「模型与服务」填写 ${title} 的模型名称、接口地址和 API 密钥。` };
     }
-    if (needVlm && (miss(vlm.model) || miss(vlm.base_url) || miss(vlm.api_key))) {
-      return "custom vlm config is incomplete: please fill in model/base_url/api_key";
-    }
-    return "";
-  }
 
-
-  _readProviderConfigFromUI(kind) {
-    const panel = this._getProviderPanel(kind);
-    if (!panel?.select) return null;
-
-    const provider = String(panel.select.value || "").trim();
-    if (!provider) return null;
-
-    const params = {};
-
-    if (panel.host) {
-      const block = panel.host.querySelector(`[data-provider-kind="${kind}"][data-provider-name="${provider}"]`);
-      if (block) {
-        const fields = block.querySelectorAll("input[data-provider-key], select[data-provider-key], textarea[data-provider-key]");
-        fields.forEach((el) => {
-          const k = String(el.dataset.providerKey || "").trim();
-          if (!k) return;
-          const v = String(el.value ?? "").trim();
-          if (v !== "") params[k] = v; 
-        });
+    try {
+      const url = new URL(fields.base_url);
+      if (/^https?:\/\//i.test(fields.base_url) && url.hostname && !url.username && !url.password && !url.search && !url.hash) {
+        return { config: fields };
       }
+    } catch {
+      // The same message covers malformed and unsupported addresses.
     }
-
-    // 统一 payload：{ provider, <provider>:{...} }
-    const out = { provider };
-    out[provider] = params; // 允许为空 {}
-    return out;
-  }
-
-  _readPexelsConfigFromUI() {
-    if (!this.pexelsKeyModeSelect) return null;
-
-    const modeRaw = String(this.pexelsKeyModeSelect.value || "").trim();
-    const mode = (modeRaw === "custom") ? "custom" : "default";
-
-    let api_key = "";
-    if (mode === "custom" && this.pexelsApiKeyInput) {
-      api_key = String(this.pexelsApiKeyInput.value || "").trim();
-    }
-
-    return { mode, api_key };
+    return { error: `「${title}」的接口地址须为有效的 HTTP 或 HTTPS 地址。` };
   }
 
   _makeChatSendPayload(text, attachment_ids) {
-    const payload = { text, attachment_ids, lang: this.lang || "zh" };
-
-    if (this.llmModel) payload.llm_model = this.llmModel;
-    if (this.vlmModel) payload.vlm_model = this.vlmModel;
-
-    const rc = {};
-
-    const needLlmCustom = (this.llmModel === CUSTOM_MODEL_KEY);
-    const needVlmCustom = (this.vlmModel === CUSTOM_MODEL_KEY);
-
-    if (needLlmCustom || needVlmCustom) {
-      const cm = this._readCustomModelsFromUI();
-      const err = this._validateCustomModels(cm, { needLlm: needLlmCustom, needVlm: needVlmCustom });
-      if (err) return { error: err };
-
-      rc.custom_models = {};
-      if (needLlmCustom) rc.custom_models.llm = cm.llm;
-      if (needVlmCustom) rc.custom_models.vlm = cm.vlm;
+    const custom_models = this._readCustomModelsFromUI();
+    for (const [kind, { model, base_url, api_key }] of Object.entries(custom_models)) {
+      const label = kind.toUpperCase();
+      if (!model || !base_url || !api_key) {
+        return { error: `请在「模型与服务」填写 ${label} 的模型名称、接口地址和 API 密钥。` };
+      }
+      if (!/^https?:\/\//.test(base_url)) {
+        return { error: `${label} 的接口地址须以 http:// 或 https:// 开头。` };
+      }
     }
 
-    const tts = this._readProviderConfigFromUI("tts");
-    if (tts) rc.tts = tts;
-
-    const aiTransition = this._readProviderConfigFromUI("ai_transition");
-    if (aiTransition) rc.ai_transition = aiTransition;
-
-    const pexels = this._readPexelsConfigFromUI();
-    if (pexels) {
-      rc.search_media = { pexels };
+    const service_config = { custom_models, use_server_service_defaults: true };
+    for (const panel of document.querySelectorAll("[data-model-service]")) {
+      const { config, error } = this._readServiceModel(panel);
+      if (error) return { error };
+      if (config) service_config[panel.dataset.modelService] = config;
     }
 
-    if (Object.keys(rc).length) payload.service_config = rc;
-    return { payload };
+    const pexelsKey = $("#pexelsApiKeyInput").value.trim();
+    if (pexelsKey) {
+      service_config.search_media = { pexels: { mode: "custom", api_key: pexelsKey } };
+    }
+
+    return {
+      payload: {
+        text,
+        attachment_ids,
+        lang: "zh",
+        llm_model: CUSTOM_MODEL_KEY,
+        vlm_model: CUSTOM_MODEL_KEY,
+        service_config,
+      },
+    };
   }
-
-
-  setChatModel(model) {
-    const m = String(model || "").trim();
-    if (!m) return;
-    this.chatModel = m;
-  }
-
 
   clearLocalObjectUrls() {
     for (const [, url] of this.localObjectUrlByMediaId) {
@@ -3556,10 +2895,13 @@ class App {
   _updateComposerDisabledState() {
     // - streaming=true：sendBtn 是“打断键”，必须可点（除非正在 canceling）
     // - streaming=false：uploading=true 时不能发送 => 禁用
-    const disableSend = this.canceling ? true : (!this.streaming && this.uploading);
+    const disableSend = !this.sessionId || this.canceling || (!this.streaming && this.uploading);
     if (this.sendBtn) this.sendBtn.disabled = disableSend;
 
-    if (this.uploadBtn) this.uploadBtn.disabled = !!this.uploading;
+    this.promptInput.disabled = !this.sessionId;
+    const disableUpload = !this.sessionId || this.uploading;
+    if (this.workspaceUpload) this.workspaceUpload.disabled = disableUpload;
+    if (disableUpload) this._setUploadOptionsOpen(false);
 
     this._updateSendButtonUI();
   }
@@ -3583,153 +2925,370 @@ class App {
     el.style.overflowY = (el.scrollHeight > maxPx) ? "auto" : "hidden";
   }
 
-  _nextQuickPromptText() {
-    const list = Array.isArray(QUICK_PROMPTS) ? QUICK_PROMPTS : [];
-    if (!list.length) return "";
-
-    const idx = (Number(this._quickPromptIdx) || 0) % list.length;
-    this._quickPromptIdx = idx + 1;
-
-    const item = list[idx];
-    const lang = __osNormLang(this.lang || "zh");
-
-    if (typeof item === "string") return item.trim();
-    if (item && typeof item === "object") {
-      const v = item[lang] ?? item.zh ?? item.en ?? "";
-      return String(v || "").trim();
-    }
-    return String(item ?? "").trim();
-  }
-
-  _insertIntoPrompt(text) {
-    const el = this.promptInput;
-    const insertText = String(text || "").trim();
-    if (!el || !insertText) return;
-
-    const cur = String(el.value || "");
-
-    if (!cur.trim()) {
-      el.value = insertText;
-      try { el.setSelectionRange(el.value.length, el.value.length); } catch {}
-      el.focus();
-      this._autosizePrompt();
+  async selectProject(id) {
+    if (id === this.sessionId || this.createDialogBtn.disabled) return;
+    if (this._isSwitchBlocked()) {
+      this._showBlockedProjectSwitchToast();
       return;
     }
 
-    const start = (typeof el.selectionStart === "number") ? el.selectionStart : cur.length;
-    const end = (typeof el.selectionEnd === "number") ? el.selectionEnd : cur.length;
+    try {
+      const snapshot = await this.api.getSession(id);
+      if (!this._getSessionHistoryItem(id) || this.createDialogBtn.disabled
+          || $("#projectNameForm").closest("[data-project-row]")?.dataset.projectRow === id) return;
+      if (this._isSwitchBlocked()) {
+        this._showBlockedProjectSwitchToast();
+        return;
+      }
+      await this.useSession(id, snapshot);
+    } catch (err) {
+      console.warn("[session] failed to restore session", id, err);
+      if (isSessionNotFoundError(err)) {
+        this._handleMissingSessionOnClick(id);
+        return;
+      }
+      this.ui.showToast("暂时无法加载该项目，请稍后重试。");
+      setTimeout(() => this.ui.hideToast(), 2000);
+    }
+  }
 
-    const before = cur.slice(0, start);
-    const after = cur.slice(end);
+  async deleteProject(id) {
+    await this.api.deleteSession(id);
+    this._removeSessionFromHistory(id);
+    if (id === this.sessionId) {
+      this._stopRecoveryPoll();
+      this._clearSwitchLock();
+      this.ws?.close();
+      this.ws = null;
+      this.sessionId = null;
+      this.streaming = false;
+      this.canceling = false;
+      this.uploading = false;
+      this.workspaceChatScroll = 0;
+      if (localStorage.getItem(SESSION_ID_KEY) === id) localStorage.removeItem(SESSION_ID_KEY);
+      this.clearLocalObjectUrls();
+      this.projectAttachments.clear();
+      this.projectResults.clear();
+      this.setPending([]);
+      this.ui.clearAll();
+      this.ui.closePreview();
+      this.ui.setSessionId(null);
+      this.promptInput.value = "";
+      this._autosizePrompt();
+      this.setDeveloperMode(false);
+    }
+    this._renderSessionHistory(this.sessionId);
+    this._updateComposerDisabledState();
+  }
 
-    const isCollapsed = start === end;
-    const isAtEnd = isCollapsed && end === cur.length;
+  bindProjectActions() {
+    const form = $("#projectNameForm");
+    const nameInput = $("#projectNameInput");
+    const cancel = $("#projectNameCancel");
+    const confirm = $("#projectNameSubmit");
+    const error = $("#projectNameError");
+    const deletePrompt = $("#projectDeletePrompt");
+    const menu = $("#projectContextMenu");
+    const menuItems = [...menu.querySelectorAll("button")];
+    let editingButton = null;
+    let menuButton = null;
+    let mode = "create";
+    let pendingProjectId = null;
+    let pendingSelection = 0;
 
-    const sep = (isAtEnd && before && !before.endsWith("\n")) ? "\n" : "";
+    const clearSelection = () => {
+      clearTimeout(pendingSelection);
+      pendingProjectId = null;
+    };
 
-    el.value = before + sep + insertText + after;
+    const showError = (message = "", invalid = false) => {
+      error.textContent = message;
+      error.hidden = !message;
+      if (invalid) nameInput.setAttribute("aria-invalid", "true");
+      else nameInput.removeAttribute("aria-invalid");
+    };
 
-    const caret = (before + sep + insertText).length;
-    try { el.setSelectionRange(caret, caret); } catch {}
+    const focusEditor = () => (mode === "delete" ? cancel : nameInput).focus();
 
-    el.focus();
-    this._autosizePrompt();
+    const closeMenu = (restoreFocus = false) => {
+      if (menu.hidden) return;
+      menu.hidden = true;
+      if (restoreFocus) menuButton?.focus();
+      menuButton = null;
+    };
+
+    const open = (action, button = null) => {
+      if (!form.hidden) {
+        focusEditor();
+        return;
+      }
+      const project = this._getSessionHistoryItem(button?.dataset.sessionId);
+      if (button && !project) return;
+      clearSelection();
+      closeMenu();
+      mode = action;
+      editingButton = button;
+      const deleting = mode === "delete";
+      form.setAttribute("aria-label", __t({
+        create: "workspace.new_project",
+        rename: "workspace.rename_project",
+        delete: "workspace.delete_project",
+      }[mode]));
+      confirm.textContent = __t(`workspace.${mode}_confirm`);
+      nameInput.value = project ? this.projectTitle(project) : "";
+      nameInput.hidden = deleting;
+      deletePrompt.hidden = !deleting;
+      deletePrompt.textContent = deleting ? __t("workspace.delete_prompt", { name: nameInput.value }) : "";
+      if (editingButton) {
+        editingButton.hidden = true;
+        editingButton.after(form);
+      }
+      showError();
+      form.hidden = false;
+      focusEditor();
+      if (mode === "rename") nameInput.select();
+    };
+
+    const closeEditor = () => {
+      const previousButton = editingButton;
+      form.hidden = true;
+      this.sessionHistoryListEl.before(form);
+      if (previousButton) previousButton.hidden = false;
+      editingButton = null;
+      (previousButton?.isConnected ? previousButton : this.createDialogBtn).focus();
+    };
+
+    const openMenu = (button, x, y) => {
+      if (!form.hidden || this.createDialogBtn.disabled) return;
+      clearSelection();
+      menuButton = button;
+      menu.hidden = false;
+      menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - menu.offsetWidth - 4))}px`;
+      menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - menu.offsetHeight - 4))}px`;
+      menuItems[0].focus({ preventScroll: true });
+    };
+
+    this.createDialogBtn.addEventListener("click", () => {
+      if (this._isSwitchBlocked()) {
+        this._showBlockedProjectSwitchToast();
+        return;
+      }
+      open("create");
+    });
+
+    const projectButtonFrom = (event) => event.target.closest("[data-session-id]");
+    this.sessionHistoryListEl.addEventListener("dblclick", (event) => {
+      const button = projectButtonFrom(event);
+      if (button) open("rename", button);
+    });
+    this.sessionHistoryListEl.addEventListener("contextmenu", (event) => {
+      const button = projectButtonFrom(event);
+      if (!button) return;
+      event.preventDefault();
+      openMenu(button, event.clientX, event.clientY);
+    });
+    this.sessionHistoryListEl.addEventListener("keydown", (event) => {
+      const button = projectButtonFrom(event);
+      if (!button) return;
+      if (event.key === "F2") {
+        event.preventDefault();
+        open("rename", button);
+      }
+      if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+        event.preventDefault();
+        const rect = button.getBoundingClientRect();
+        openMenu(button, rect.left, rect.bottom);
+      }
+    });
+    this.sessionHistoryListEl.addEventListener("click", (event) => {
+      const button = projectButtonFrom(event);
+      if (!button || this.createDialogBtn.disabled) return;
+      const id = button.dataset.sessionId;
+      if (event.detail > 1 || (event.pointerType === "touch" && pendingProjectId === id)) {
+        open("rename", button);
+        return;
+      }
+      clearSelection();
+      if (event.detail === 0) {
+        void this.selectProject(id);
+        return;
+      }
+      // Wait briefly for a second click before switching projects.
+      pendingProjectId = id;
+      pendingSelection = setTimeout(() => {
+        pendingProjectId = null;
+        void this.selectProject(id);
+      }, 420);
+    });
+
+    menu.addEventListener("click", (event) => {
+      const action = event.target.closest("[data-project-action]")?.dataset.projectAction;
+      if (action && menuButton) open(action, menuButton);
+    });
+    menu.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeMenu(true);
+      }
+      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        event.preventDefault();
+        const next = document.activeElement === menuItems[0] ? menuItems[1] : menuItems[0];
+        next.focus({ preventScroll: true });
+      }
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (!menu.contains(event.target)) closeMenu();
+    });
+    document.addEventListener("focusin", (event) => {
+      if (!menu.contains(event.target)) closeMenu();
+    });
+    window.addEventListener("resize", () => closeMenu());
+    window.addEventListener("scroll", () => closeMenu(), true);
+
+    nameInput.addEventListener("input", () => showError());
+    cancel.addEventListener("click", closeEditor);
+    form.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || confirm.disabled) return;
+      event.preventDefault();
+      closeEditor();
+    });
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (confirm.disabled) return;
+      const id = editingButton?.dataset.sessionId;
+      const deleting = mode === "delete";
+      const name = nameInput.value.trim();
+      if (!deleting && !name) {
+        showError(__t("workspace.name_required"), true);
+        nameInput.focus();
+        return;
+      }
+      showError();
+
+      if ((mode === "create" || (deleting && id === this.sessionId)) && this._isSwitchBlocked()) {
+        showError(__t(deleting ? "workspace.delete_busy" : "workspace.create_busy"));
+        return;
+      }
+
+      confirm.disabled = true;
+      cancel.disabled = true;
+      nameInput.readOnly = true;
+      this.createDialogBtn.disabled = true;
+      try {
+        if (deleting) await this.deleteProject(id);
+        else {
+          const result = await this.saveProjectName(name, id);
+          if (result === "duplicate") {
+            showError(__t("workspace.duplicate_name"), true);
+            return;
+          }
+          if (result === "missing") {
+            showError(__t("workspace.rename_missing"));
+            return;
+          }
+          if (mode === "create") this.setWorkspace("media");
+          else this._renderSessionHistory(this.sessionId);
+        }
+        closeEditor();
+      } catch (err) {
+        console.warn(`[session] project ${mode} failed`, err);
+        showError(deleting && err.status === 409 ? err.message : __t(`workspace.${mode}_failed`));
+      } finally {
+        confirm.disabled = false;
+        cancel.disabled = false;
+        nameInput.readOnly = false;
+        this.createDialogBtn.disabled = false;
+        if (form.hidden) {
+          if (document.activeElement === document.body) this.createDialogBtn.focus();
+        } else focusEditor();
+      }
+    });
+  }
+
+  _setUploadOptionsOpen(open) {
+    if (!this.workspaceUploadOptions || !this.workspaceUpload) return;
+    this.workspaceUploadOptions.hidden = !open;
+    this.workspaceUpload.setAttribute("aria-expanded", String(open));
+  }
+
+  bindUploadControls() {
+    const trigger = this.workspaceUpload;
+    const options = this.workspaceUploadOptions;
+    if (!trigger || !options) return;
+
+    const control = trigger.parentElement;
+    trigger.addEventListener("click", () => this._setUploadOptionsOpen(options.hidden));
+    document.addEventListener("pointerdown", (event) => {
+      if (!options.hidden && !control.contains(event.target)) this._setUploadOptionsOpen(false);
+    });
+    control.addEventListener("focusout", (event) => {
+      if (event.relatedTarget && !control.contains(event.relatedTarget)) this._setUploadOptionsOpen(false);
+    });
+    control.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || options.hidden) return;
+      event.preventDefault();
+      trigger.focus();
+      this._setUploadOptionsOpen(false);
+    });
+
+    const uploadPickers = [
+      [$("#workspaceUploadFile"), this.fileInput],
+      [$("#workspaceImportFolder"), this.folderInput],
+    ];
+    for (const [button, input] of uploadPickers) {
+      if (!button || !input) continue;
+      let openedForProject = null;
+      button.addEventListener("click", () => {
+        trigger.focus();
+        this._setUploadOptionsOpen(false);
+        if (input === this.folderInput && !input.webkitdirectory) {
+          this.ui.showToastI18n("toast.folder_picker_unavailable", {});
+          setTimeout(() => this.ui.hideToast(), 2500);
+          return;
+        }
+        openedForProject = this.sessionId;
+        input.click();
+      });
+      input.addEventListener("cancel", () => { openedForProject = null; });
+      input.addEventListener("change", async () => {
+        const files = Array.from(input.files || []);
+        const projectId = openedForProject;
+        openedForProject = null;
+        input.value = "";
+        if (!files.length) return;
+        if (projectId && projectId !== this.sessionId) {
+          this.ui.showToastI18n("toast.upload_project_changed", {});
+          setTimeout(() => this.ui.hideToast(), 2500);
+          return;
+        }
+        await this._handleFilesSelected(files);
+      });
+    }
   }
 
   bindUI() {
-    // sidebar
-    if (this.sidebarToggleBtn) {
-      this.sidebarToggleBtn.addEventListener("click", () => this.toggleSidebar());
-    }
-    if (this.createDialogBtn) {
-      this.createDialogBtn.addEventListener("click", () => {
-        if (this._isSwitchBlocked()) {
-          this._showSwitchWhileStreamingToast();
-          return;
-        }
-        this.newSession();
+    this.workspaceTabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => this.setWorkspace(tab.dataset.workspaceTab));
+      tab.addEventListener("keydown", (event) => {
+        const last = this.workspaceTabs.length - 1;
+        const next = {
+          ArrowUp: index === 0 ? last : index - 1,
+          ArrowDown: index === last ? 0 : index + 1,
+          Home: 0,
+          End: last,
+        }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        this.setWorkspace(this.workspaceTabs[next].dataset.workspaceTab, { focus: true });
       });
-    }
-
-    if (this.sessionHistoryListEl && !this._sessionHistoryBound) {
-      this._sessionHistoryBound = true;
-      this.sessionHistoryListEl.addEventListener("click", async (e) => {
-        const target = e.target.closest("[data-session-id]");
-        if (!target) return;
-
-        // 正在生成回复时禁止切换会话，避免未完成内容丢失
-        if (this._isSwitchBlocked()) {
-          this._showSwitchWhileStreamingToast();
-          return;
-        }
-
-        const sid = String(target.dataset.sessionId || "").trim();
-        if (!sid || sid === this.sessionId) return;
-
-        try {
-          const snap = await this.api.getSession(sid);
-          await this.useSession(sid, snap);
-        } catch (err) {
-          console.warn("[session] failed to restore session", sid, err);
-          // 仅当明确 404（会话不存在）时才清理本地记录；其它错误不要误删
-          if (isSessionNotFoundError(err)) {
-            this._handleMissingSessionOnClick(sid);
-            return;
-          }
-
-          const lang = __osNormLang(this.lang || "zh");
-          const msg = (lang === "en")
-            ? "Failed to load this chat for now. Please try again later."
-            : "暂时无法加载该会话，请稍后重试。";
-          if (this.ui && typeof this.ui.showToast === "function") {
-            this.ui.showToast(msg);
-            setTimeout(() => this.ui.hideToast(), 2000);
-          }
-        }
-      });
-    }
-
-    if (this.llmSelect) {
-      this.llmSelect.addEventListener("change", () => {
-        const v = (this.llmSelect.value || "").trim();
-        if (v) this.llmModel = v;
-        this._syncConfigPanels();
-      });
-    }
-
-    if (this.vlmSelect) {
-      this.vlmSelect.addEventListener("change", () => {
-        const v = (this.vlmSelect.value || "").trim();
-        if (v) this.vlmModel = v;
-        this._syncConfigPanels();
-      });
-    }
-
-    ["tts", "ai_transition"].forEach((kind) => {
-      const panel = this._getProviderPanel(kind);
-      if (!panel?.select) return;
-      panel.select.addEventListener("change", () => this._syncConfigPanels());
     });
-
-    if (this.pexelsKeyModeSelect) {
-      this.pexelsKeyModeSelect.addEventListener("change", () => this._syncConfigPanels());
-    }
+    this.bindProjectActions();
+    this.bindUploadControls();
 
     // devbar toggle（仅 developer_mode=true 时 devbar 会显示）
     if (this.devbarToggleBtn) {
       this.devbarToggleBtn.addEventListener("click", () => this.toggleDevbar());
-    }
-
-    // uploader（按钮选择 + 拖拽上传）
-    if (this.uploadBtn && this.fileInput) {
-      this.uploadBtn.addEventListener("click", () => this.fileInput.click());
-
-      this.fileInput.addEventListener("change", async () => {
-        const files = Array.from(this.fileInput.files || []);
-        this.fileInput.value = "";
-        if (!files.length) return;
-        await this._handleFilesSelected(files);
-      });
     }
 
     // 拖拽上传：允许用户把文件拖到整个页面
@@ -3751,10 +3310,12 @@ class App {
 
       const addDragOverClass = () => {
         if (composerEl) composerEl.classList.add("composer-dragover");
+        $("#workspaceMedia").classList.add("workspace-media-dragover");
       };
       const clearDragOverClass = () => {
         dragDepth = 0;
         if (composerEl) composerEl.classList.remove("composer-dragover");
+        $("#workspaceMedia").classList.remove("workspace-media-dragover");
       };
 
       rootEl.addEventListener("dragenter", (e) => {
@@ -3814,37 +3375,7 @@ class App {
       }
     });
 
-    // send
-    this.sendBtn.addEventListener("click", () => this.sendPrompt({ source: "button" }));
-    this.promptInput.addEventListener("keydown", (e) => {
-      // 避免中文输入法“正在组词/选词”时按 Enter 误触发发送
-      if (e.isComposing || e.keyCode === 229) return;
-
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        this.sendPrompt({ source: "enter" });
-      }
-    });
-
-    //quick prompt fill
-    if (this.quickPromptBtn && !this._quickPromptBound) {
-      this._quickPromptBound = true;
-
-      this.quickPromptBtn.addEventListener("click", (e) => {
-        e.preventDefault();
-
-        const t = this._nextQuickPromptText();
-        if (!t) return;
-
-        this.promptInput.value = t;
-        this._autosizePrompt();
-        this.promptInput.focus();
-        try { this.promptInput.setSelectionRange(t.length, t.length); } catch {}
-
-        this.quickPromptBtn.classList.add("is-active");
-        setTimeout(() => this.quickPromptBtn.classList.remove("is-active"), 160);
-      });
-    }
+    this.sendBtn.addEventListener("click", () => this.sendPrompt());
 
     // PATCH: prompt 自动长高
     if (this.promptInput && !this._promptAutoResizeBound) {
@@ -3858,20 +3389,17 @@ class App {
       requestAnimationFrame(resize);
     }
 
-    // lang toggle
-    if (this.langToggle) {
-      this.langToggle.checked = (this.lang === "en");
 
-      this.langToggle.addEventListener("change", () => {
-        const next = this.langToggle.checked ? "en" : "zh";
-        this._setLang(next, { persist: true, syncServer: true });
-      });
-    }
   }
 
   async _handleFilesSelected(rawFiles) {
     let files = Array.isArray(rawFiles) ? rawFiles.slice() : Array.from(rawFiles || []);
     if (!files.length) return;
+    if (!this.sessionId) {
+      this.ui.showToastI18n("workspace.media_no_project", {});
+      setTimeout(() => this.ui.hideToast(), 1800);
+      return;
+    }
 
     const isAudioFile = (f) => {
       if (!f) return false;
@@ -3923,7 +3451,7 @@ class App {
     }
 
     // 会话内 pending 上限
-    const maxPending = Number(this.limits.max_pending_media_per_session || 30);
+    const maxPending = this.limits.max_pending_media_per_session;
     const remain = Math.max(0, maxPending - (this.pendingMedia.length || 0));
     if (remain <= 0) {
       this.ui.showToastI18n("toast.pending_limit", { max: maxPending });
@@ -3996,37 +3524,45 @@ class App {
     const arr = this.bindLocalUrlsToMedia(Array.isArray(list) ? list : []);
     this.pendingMedia = arr;
     this.ui.renderPendingMedia(this.pendingMedia);
+    this.renderProjectWorkspace();
   }
 
-  async newSession() {
-    // 如果当前会话仍为空（未输入任何内容），再次点击“创建新对话”不新建 session：
-    // - 保持在当前界面
-    // - 仅刷新时间（让它被视为最新的新对话）
-    if (this._isCurrentSessionBlank()) {
-      this._touchBlankSessionAsNewChat(this.sessionId);
-      this._flashSessionHistoryItem(this.sessionId);
-      return;
-    }
-
-    // 当前不是“新对话”：如果历史中已经存在一个空会话，则直接切换过去，而不是创建第二个“新对话”
-    const blankId = this._findAnyBlankSessionId();
-    if (blankId && blankId !== this.sessionId) {
-      try {
-        const snap = await this.api.getSession(blankId);
-        await this.useSession(blankId, snap);
-        return;
-      } catch (e) {
-        console.warn("[session] failed to reuse blank session, will create new one:", e);
-        // 仅当明确 404 时才清理本地记录；其它错误不要误删
-        if (isSessionNotFoundError(e)) {
-          this._removeSessionFromHistory(blankId);
-          this._renderSessionHistory(this.sessionId);
+  async saveProjectName(name, id) {
+    const nameKey = (text) => text.trim().normalize("NFC").toLowerCase();
+    const wanted = nameKey(name);
+    const hasDuplicate = (projects) => projects.some((project) => (
+      project.id !== id && nameKey(this.projectTitle(project)) === wanted
+    ));
+    const save = async () => {
+      let projects = this._loadSessionHistory();
+      if (hasDuplicate(projects)) return "duplicate";
+      if (id) {
+        const project = projects.find((item) => item.id === id);
+        if (!project) return "missing";
+        project.name = name;
+        this.sessionHistory = projects;
+        this._saveSessionHistory(projects);
+      } else {
+        const snapshot = await this.api.createSession();
+        projects = this._loadSessionHistory();
+        if (hasDuplicate(projects)) {
+          await this.api.deleteSession(snapshot.session_id);
+          return "duplicate";
         }
+        projects.push({
+          id: snapshot.session_id,
+          name,
+          created_at: Date.now(),
+          explicitly_created: true,
+        });
+        this.sessionHistory = projects;
+        this._saveSessionHistory(projects);
+        await this.useSession(snapshot.session_id, snapshot);
       }
-    }
+      return "saved";
+    };
 
-    const snap = await this.api.createSession();
-    await this.useSession(snap.session_id, snap);
+    return navigator.locks ? navigator.locks.request(SESSION_LIST_KEY, save) : save();
   }
 
   async useSession(sessionId, snapshot) {
@@ -4034,16 +3570,10 @@ class App {
     this.streaming = false;
     this.uploading = false;
     this.canceling = false;
+    this.workspaceChatScroll = 0;
     this._updateComposerDisabledState();
 
     this.sessionId = sessionId;
-
-    const snapLang = snapshot && snapshot.lang;
-    if (!this._langWasStored && snapLang) {
-      this._setLang(snapLang, { persist: true, syncServer: false });
-    } else {
-      this._setLang(this.lang, { persist: false, syncServer: false });
-    }
 
     // 切会话：清掉上一会话的本地缓存 URL，避免泄漏
     this.clearLocalObjectUrls();
@@ -4058,8 +3588,11 @@ class App {
   connectWs() {
     if (this.ws) this.ws.close();
 
-    this.ws = new WsClient(this.wsUrl(this.sessionId), (evt) => this.onWsEvent(evt));
-    this.ws.connect();
+    const client = new WsClient(this.wsUrl(this.sessionId), (evt) => {
+      if (this.ws === client) this.onWsEvent(evt);
+    });
+    this.ws = client;
+    client.connect();
   }
 
   onWsEvent(evt) {
@@ -4076,6 +3609,7 @@ class App {
 
     if (type === "chat.user") {
       // 以服务端为准更新 pending（避免客户端/服务端状态漂移）
+      this.trackProjectAttachments(data?.attachments);
       this.setPending((data || {}).pending_media || []);
       return;
     }
@@ -4145,6 +3679,9 @@ class App {
         summary: data.summary,
         is_error: !!data.is_error,
       });
+      if (!data.is_error && this.trackProjectResult(data) && document.body.dataset.workspace === "results") {
+        this.renderProjectWorkspace();
+      }
       return;
     }
 
@@ -4155,6 +3692,9 @@ class App {
       this.canceling = false;
       this._updateComposerDisabledState();
       this.ui.clearAll();
+      this.projectAttachments.clear();
+      this.projectResults.clear();
+      this.renderProjectWorkspace();
       return;
     }
 
@@ -4179,68 +3719,16 @@ class App {
     }
   }
 
-  sendPrompt({ source = "button" } = {}) {
+  sendPrompt() {
     if (!this.ws) return;
 
     const text = (this.promptInput.value || "").trim();
 
     if (this.streaming) {
-      // Enter 防误触：输入为空 -> 不打断、不发送
-      if (source === "enter" && !text) {
-        return;
-      }
-
-      // Enter 且有文本：打断 + 发送新 prompt
-      if (source === "enter" && text) {
-        if (this.canceling) return;
-
-        // 上传中提示并仅打断（让旧输出停掉），等用户上传完再回车发送
-        if (this.uploading) {
-          this.ui.showToastI18n("toast.uploading_interrupt_send", {});
-          setTimeout(() => this.ui.hideToast(), 1600);
-          this.interruptTurn(); // 有意图（非空）=> 仍然打断
-          return;
-        }
-
-        const attachments = this.pendingMedia.slice();
-        const attachment_ids = attachments.map(a => a.id);
-
-        // 1) 立即在 UI 插入 user 气泡（体验更顺滑）
-        this.ui.appendUserMessage(text, attachments);
-        this.setPending([]);
-
-        // 本地先把会话标记为“已输入”，避免历史里一直显示“新对话”
-        this._markSessionHasUserNow(text);
-
-        // 2) 清空输入框
-        this.promptInput.value = "";
-        this._autosizePrompt();
-
-        // 3) 触发打断（异步，不 await）
-        this.interruptTurn();
-
-        // 4) 立即把新消息发到 WS（服务器会在旧 turn 结束后按序处理）
-        const built = this._makeChatSendPayload(text, attachment_ids);
-        if (built.error) {
-          this.ui.showToast(built.error);
-          setTimeout(() => this.ui.hideToast(), 1800);
-          return;
-        }
-        // 发送后到 assistant.start 之间加锁，禁止切会话
-        this._setSwitchLock();
-        this.ws.send("chat.send", built.payload);
-
-        return;
-      }
-
-      // 其它情况（按钮点击/停止图标）：打断
       this.interruptTurn();
       return;
     }
 
-    // -----------------------------
-    // 非 streaming：正常发送
-    // -----------------------------
     if (this.uploading) {
       this.ui.showToastI18n("toast.uploading_cannot_send", {});
       setTimeout(() => this.ui.hideToast(), 1400);
@@ -4252,6 +3740,13 @@ class App {
     const attachments = this.pendingMedia.slice();
     const attachment_ids = attachments.map(a => a.id);
 
+    const built = this._makeChatSendPayload(text, attachment_ids);
+    if (built.error) {
+      this.ui.showToast(built.error);
+      setTimeout(() => this.ui.hideToast(), 3500);
+      return;
+    }
+
     this.ui.appendUserMessage(text, attachments);
     this.setPending([]);
 
@@ -4261,12 +3756,6 @@ class App {
     this.promptInput.value = "";
     this._autosizePrompt();
 
-    const built = this._makeChatSendPayload(text, attachment_ids);
-    if (built.error) {
-      this.ui.showToast(built.error);
-      setTimeout(() => this.ui.hideToast(), 1800);
-      return;
-    }
     // 发送后到 assistant.start 之间加锁，禁止切会话（不插入任何硬编码占位气泡）
     this._setSwitchLock();
     this.ws.send("chat.send", built.payload);
@@ -4384,39 +3873,6 @@ function __osSetByPath(obj, path, value) {
   cur[parts[parts.length - 1]] = value;
 }
 
-const __osPendingSelectValues = new Map();
-
-function __osApplySelectValue(selectEl, desiredValue) {
-  const desired = String(desiredValue ?? "");
-  const before = selectEl.value;
-  selectEl.value = desired;
-
-  const ok = selectEl.value === desired;
-  if (ok && before !== selectEl.value) {
-    // 触发你现有的 UI 联动逻辑（显示/隐藏 box 等）
-    selectEl.dispatchEvent(new Event("change", { bubbles: true }));
-  }
-  return ok;
-}
-
-function __osObserveSelectOptions(selectEl) {
-  if (selectEl.__osSelectObserver) return;
-
-  const observer = new MutationObserver(() => {
-    const desired = __osPendingSelectValues.get(selectEl);
-    if (desired == null) return;
-
-    if (__osApplySelectValue(selectEl, desired)) {
-      __osPendingSelectValues.delete(selectEl);
-      observer.disconnect();
-      selectEl.__osSelectObserver = null;
-    }
-  });
-
-  observer.observe(selectEl, { childList: true, subtree: true });
-  selectEl.__osSelectObserver = observer;
-}
-
 function __osHydratePersistedFields(root = document) {
   const cfg = __osLoadConfig();
   const nodes = root.querySelectorAll("[data-os-persist]");
@@ -4428,29 +3884,7 @@ function __osHydratePersistedFields(root = document) {
     const v = __osGetByPath(cfg, key);
     if (v == null) return;
 
-    const tag = (el.tagName || "").toLowerCase();
-    const type = String(el.type || "").toLowerCase();
-
-    try {
-      if (type === "checkbox") {
-        el.checked = !!v;
-      } else if (tag === "select") {
-        // 如果选项是异步加载的（比如 modelSelect），先尝试设置，不行就等 options 出来再设置
-        if (!__osApplySelectValue(el, v)) {
-          __osPendingSelectValues.set(el, String(v));
-          __osObserveSelectOptions(el);
-        } else {
-          // 已成功设置，确保联动触发一次（有些情况下 before==after 不触发）
-          el.dispatchEvent(new Event("change", { bubbles: true }));
-        }
-      } else {
-        el.value = String(v);
-      }
-    } catch {}
-  });
-
-  root.querySelectorAll('select[data-os-persist]').forEach((sel) => {
-    try { sel.dispatchEvent(new Event("change", { bubbles: true })); } catch {}
+    el.value = String(v);
   });
 
   return cfg;
@@ -4468,15 +3902,7 @@ function __osBindPersistedFields(root = document) {
     el.__osPersistBound = true;
 
     const handler = () => {
-      const tag = (el.tagName || "").toLowerCase();
-      const type = String(el.type || "").toLowerCase();
-
-      let v;
-      if (type === "checkbox") v = !!el.checked;
-      else if (tag === "select") v = String(el.value ?? "");
-      else v = String(el.value ?? "");
-
-      __osSetByPath(cfg, key, v);
+      __osSetByPath(cfg, key, el.value);
       __osSaveConfig(cfg);
     };
 
@@ -4495,6 +3921,33 @@ function __osBindPersistedFields(root = document) {
 }
 
 function __osInitPersistSidebarConfig() {
+  const cfg = __osLoadConfig();
+  let migrated = false;
+  const defaultUrls = {
+    tts: { minimax: "https://api.minimax.chat", "302": "https://api.302.ai" },
+    ai_transition: { dashscope: "https://dashscope.aliyuncs.com/api/v1", minimax: "https://api.minimaxi.com/v1" },
+  };
+  for (const [kind, urls] of Object.entries(defaultUrls)) {
+    const service = cfg.sidebar?.[kind];
+    const provider = service?.provider;
+    if (!Object.hasOwn(urls, provider) || ["model", "base_url", "api_key"].some(key => Object.hasOwn(service, key))) {
+      continue;
+    }
+    const previous = service[provider];
+    if (!previous?.api_key) continue;
+
+    service.model = previous.model_name || (kind === "tts" ? "speech-02-hd" : "");
+    service.api_key = previous.api_key;
+    let baseUrl = (previous.base_url || urls[provider]).trim().replace(/\/+$/, "");
+    if (kind === "tts" && provider === "302" && !baseUrl.endsWith("/302/audio/speech")) {
+      baseUrl += "/302/audio/speech";
+    } else if (kind === "tts" && provider === "minimax" && !baseUrl.endsWith("/v1/t2a_v2")) {
+      baseUrl = baseUrl.replace(/\/v1$/, "") + "/v1/t2a_v2";
+    }
+    service.base_url = baseUrl;
+    migrated = true;
+  }
+  if (migrated) __osSaveConfig(cfg);
   __osHydratePersistedFields(document);
   window.OPENSTORYLINE_PERSIST = __osBindPersistedFields(document); // 可选：调试用
 }

@@ -6,7 +6,7 @@ from itertools import accumulate, pairwise
 from open_storyline.config import PlanTimelineProConfig
 from open_storyline.nodes.node_state import NodeState
 from open_storyline.nodes.core_nodes.base_node import BaseNode, NodeMeta
-from open_storyline.nodes.node_schema import PlanTimelineInput
+from open_storyline.nodes.node_schema import PlanTimelineProInput
 from open_storyline.utils.register import NODE_REGISTRY
 
 
@@ -47,7 +47,7 @@ class TimeLine:
                 new_meterial_durations = meterial_durations
                 time_margins = [0 for _ in range(len(meterial_durations))]
         else:
-            if music:
+            if music and music.get('beats'):
                 # get beats
                 beats_timestamp = [0] + music.get('beats', [])
                 beats_durations = [beats_timestamp[i+1] - beats_timestamp[i] for i in range(len(beats_timestamp)-1)] + [music['duration'] - beats_timestamp[-1]]  # calculate extra music duration
@@ -309,7 +309,7 @@ class TimeLine:
 
             text_start_timestamps = [text_start_timestamps[i] + long_tts_margin[i] if paragraph_durations_sum[i] > long_short_text_duration else text_start_timestamps[i] + short_tts_margin[i] for i in range(len(paragraph[:-1]))]
             # adjust tts_margin by beats
-            if cfg.is_text_beats:
+            if cfg.is_text_beats and music and music.get('beats'):
                 beats_timestamp = [0] + music.get('beats', [])
                 beats_timestamp += [music['duration'] + timestamp for timestamp in beats_timestamp]
                 text_start_timestamps = self.replace_with_closest_if_within_threshold(text_start_timestamps, beats_timestamp)
@@ -358,7 +358,7 @@ class PlanTimelineProNode(BaseNode):
         next_available_node=["render_video"],
     )
     
-    input_schema = PlanTimelineInput
+    input_schema = PlanTimelineProInput
 
 
     def __init__(self, server_cfg: Settings) -> None:
@@ -378,6 +378,8 @@ class PlanTimelineProNode(BaseNode):
         tts_res = inputs.pop("tts_res", None)
         is_speech_rough_cut = inputs.get("is_speech_rough_cut", False)
         is_ai_transition = inputs.get("is_ai_transition", False)
+        target_duration_ms = inputs.get("target_duration_ms")
+        align_beats = bool(inputs.get("is_on_beats") and music and music.get("beats"))
 
         # Processing clip durations
         music_offset, new_meterial_durations, speeds, time_margins = self.timeline_client.edit_meterial_timeline(
@@ -391,10 +393,22 @@ class PlanTimelineProNode(BaseNode):
             tts_indices_map=inputs.get('text_indices_map', {}), 
             group_indices_map=inputs.get('text_indices_map', {}), 
             title_clip_duration=inputs.get('title_clip_duration', 0),
-            is_on_beats=inputs.get('is_on_beats', False),
+            is_on_beats=align_beats,
             is_speech_rough_cut=is_speech_rough_cut,
             is_ai_transition=is_ai_transition,
         )
+
+        if target_duration_ms and not (tts_res or align_beats or is_speech_rough_cut or is_ai_transition):
+            image_indexes = [i for i, kind in enumerate(inputs.get("types", [])) if kind == "image"]
+            if image_indexes and sum(new_meterial_durations) != target_duration_ms:
+                video_duration = sum(
+                    duration for duration, kind in zip(new_meterial_durations, inputs["types"]) if kind != "image"
+                )
+                count = len(image_indexes)
+                image_total = max(target_duration_ms - video_duration, count * self.default_timeline_cfg.min_clip_duration)
+                duration, extra_ms = divmod(image_total, count)
+                for offset, index in enumerate(image_indexes):
+                    new_meterial_durations[index] = duration + (offset < extra_ms)
 
         # Processing tts durations
         tts_res = self.timeline_client.edit_tts_timeline(
@@ -531,19 +545,18 @@ class PlanTimelineProNode(BaseNode):
                 })
         
         # Bgm track
-        if timeline_source_data.get('music'):
-            music_info = timeline_source_data.get('music', {})
-            music_duration = music_info.get("duration", 0)
+        music_info = timeline_source_data.get("music") or {}
+        music_duration = int(music_info.get("duration") or 0)
+        if music_duration > 0 and music_info.get("path"):
             video_duration = int(sum(new_meterial_durations))
-            loop_num = video_duration // music_duration
-            for i in range(loop_num + 1):
+            for start in range(0, video_duration, music_duration):
                 bgm.append({
                     "bgm_id": music_info.get("bgm_id", ""),
                     "source_window": {
                         "start": 0,
-                        "end": music_duration if i != loop_num else video_duration - loop_num * music_duration
+                        "end": min(music_duration, video_duration - start)
                     },
-                    "path": music_info.get("path", 0)
+                    "path": music_info["path"]
                 })
         
         # Merge all tracks
@@ -553,6 +566,22 @@ class PlanTimelineProNode(BaseNode):
             "voiceover": voiceover,
             "bgm": bgm,
         }
+        if not video or timeline_start <= 0:
+            raise ValueError("时间线缺少可渲染的画面片段。" if node_state.lang == "zh" else "Timeline contains no renderable clips.")
+
+        target_ms = timeline_source_data.get("target_duration_ms")
+        seconds = timeline_start / 1000
+        message = (
+            f"时间线已生成，{len(video)} 个镜头，共 {seconds:.2f} 秒，可以渲染。"
+            if node_state.lang == "zh" else
+            f"Timeline ready to render: {len(video)} clips, {seconds:.2f} seconds."
+        )
+        node_state.node_summary.info_for_user(message)
+        if target_ms and timeline_start != target_ms:
+            node_state.node_summary.info_for_llm(
+                f"Actual duration: {seconds:.2f}s. Requested: {target_ms / 1000:.2f}s. "
+                "The current timeline retains clip and audio timing constraints. Use the actual duration when reporting the result."
+            )
         return {"tracks": tracks}
     
     def _parse_input(self, node_state: NodeState, inputs, **kwargs):
@@ -722,6 +751,7 @@ class PlanTimelineProNode(BaseNode):
             'tts_durations': tts_durations,
             'tts_paths': tts_paths,
             'is_on_beats': use_beats,
+            'target_duration_ms': inputs.get('target_duration_ms'),
             'is_speech_rough_cut': is_speech_rough_cut,
             'speech_rough_cut': speech_rough_cut,
             'title_clip_duration': 0,

@@ -11,14 +11,35 @@ from langchain_openai import ChatOpenAI
 from langchain_mcp_adapters.callbacks import Callbacks
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
-from open_storyline.config import Settings
+from open_storyline.config import LLMConfig, Settings, VLMConfig, read_model_api_key_env
 from open_storyline.storage.agent_memory import ArtifactStore
 from open_storyline.nodes.node_manager import NodeManager
-from open_storyline.mcp.hooks.chat_middleware import handle_tool_errors, on_progress, log_tool_request
+from open_storyline.mcp.hooks.chat_middleware import (
+    finish_revised_timeline,
+    handle_tool_errors,
+    log_tool_request,
+    on_progress,
+)
 from open_storyline.mcp.sampling_handler import make_sampling_callback
 from open_storyline.skills.skills_io import load_skills
 
 logger = logging.getLogger(__name__)
+
+
+class ModelAuthenticationError(ValueError):
+    def __init__(self, role: str, model: str, base_url: str, status: int, reason: str):
+        self.role = role
+        self.model = model
+        self.base_url = base_url
+        self.status = status
+        super().__init__(
+            f"{role} API authentication failed. Check your API key, endpoint, and model permissions "
+            f"in config.toml or environment variables.\n"
+            f"Model: {model}\n"
+            f"Base URL: {base_url}\n"
+            f"HTTP {status}: {reason}"
+        )
+
 
 async def validate_api_key(base_url: str, api_key: str, model: str, provider: str = "LLM", timeout: float = 10.0) -> bool:
     """
@@ -67,12 +88,7 @@ async def validate_api_key(base_url: str, api_key: str, model: str, provider: st
             # Handle specific HTTP status codes
             if response.status_code in (401, 403):
                 logger.error(f"{provider} API key validation failed: {response.status_code} {response.reason_phrase}")
-                raise ValueError(
-                    f"{provider} API key is invalid or unauthorized. Please check your API key in config.toml or environment variables.\n"
-                    f"Model: {model}\n"
-                    f"Base URL: {base_url}\n"
-                    f"HTTP {response.status_code}: {response.reason_phrase}"
-                )
+                raise ModelAuthenticationError(provider, model, base_url, response.status_code, response.reason_phrase)
             elif response.status_code == 404:
                 logger.error(f"{provider} API endpoint not found: {response.status_code} {response.reason_phrase}")
                 raise ValueError(
@@ -126,6 +142,29 @@ async def validate_api_key(base_url: str, api_key: str, model: str, provider: st
         logger.error(f"{provider} API validation failed with unexpected error: {e}")
         raise
 
+async def resolve_validated_model_key(
+    cfg: LLMConfig | VLMConfig,
+    base_url: str,
+    api_key: str,
+    model: str,
+    role: str,
+    timeout: float,
+) -> str:
+    # Env credentials belong to the configured model and endpoint.
+    matches_config = model == cfg.model.strip() and base_url == cfg.base_url.strip().rstrip("/")
+    env_key = read_model_api_key_env(cfg) if matches_config else ""
+    key = api_key or env_key
+    try:
+        await validate_api_key(base_url, key, model, role, timeout)
+        return key
+    except ModelAuthenticationError as exc:
+        if exc.status != 401 or not env_key or env_key == key:
+            raise
+    await validate_api_key(base_url, env_key, model, role, timeout)
+    logger.info("%s authenticated using the configured environment API key", role)
+    return env_key
+
+
 @dataclass
 class ClientContext:
     cfg: Settings
@@ -168,7 +207,9 @@ async def build_agent(
     llm_max_retries = _get(llm_override, "max_retries", cfg.llm.max_retries)
 
     # Validate LLM API key before creating the model
-    await validate_api_key(llm_base_url, llm_api_key, llm_model, "LLM", llm_timeout)
+    llm_api_key = await resolve_validated_model_key(
+        cfg.llm, llm_base_url, llm_api_key, llm_model, "LLM", llm_timeout
+    )
 
     llm = ChatOpenAI(
         model=llm_model,
@@ -193,7 +234,9 @@ async def build_agent(
     vlm_max_retries = _get(vlm_override, "max_retries", cfg.vlm.max_retries)
 
     # Validate VLM API key before creating the model
-    await validate_api_key(vlm_base_url, vlm_api_key, vlm_model, "VLM", vlm_timeout)
+    vlm_api_key = await resolve_validated_model_key(
+        cfg.vlm, vlm_base_url, vlm_api_key, vlm_model, "VLM", vlm_timeout
+    )
 
     vlm = ChatOpenAI(
         model=vlm_model,
@@ -236,7 +279,7 @@ async def build_agent(
     agent = create_agent(
         model=llm,
         tools=tools+skills,
-        middleware=[log_tool_request, handle_tool_errors],
+        middleware=[log_tool_request, handle_tool_errors, finish_revised_timeline],
         store=store,
         context_schema=ClientContext,
     )
