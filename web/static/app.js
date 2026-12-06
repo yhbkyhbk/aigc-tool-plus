@@ -6,10 +6,8 @@ const DEFAULT_MEDIA_LIMIT = 100;
 const CUSTOM_MODEL_KEY = "__custom__";
 const SESSION_ID_KEY = "openstoryline_session_id";
 const SESSION_LIST_KEY = "openstoryline_session_list_v1";
-
-// =========================================================
-// Chinese interface text
-// =========================================================
+const LANGUAGE_KEY = "openstoryline_language";
+let interfaceLanguage = localStorage.getItem(LANGUAGE_KEY) === "en" ? "en" : "zh";
 
 const __OS_I18N = {
   zh: {
@@ -110,6 +108,163 @@ const __OS_I18N = {
 
     "preview.unsupported": "该类型暂不支持内嵌预览：",
     "preview.open_download": "打开/下载",
+    "settings.language": "界面语言",
+    "subtitles.language": "粗剪字幕",
+    "subtitles.chinese": "中文",
+    "subtitles.english": "英文",
+    "subtitles.review": "核对字幕",
+    "subtitles.cue": "字幕 {number}",
+    "subtitles.render": "渲染视频",
+    "subtitles.download": "下载字幕",
+    "settings.llm": "LLM 模型",
+    "settings.vlm": "VLM 模型",
+    "settings.tts": "TTS 配音",
+    "settings.transition": "AI 转场",
+    "settings.pexels": "Pexels 素材搜索",
+    "settings.model": "模型名称",
+    "settings.url": "接口地址",
+    "settings.key": "API 密钥",
+    "settings.required": "请在「模型与服务」填写 {model} 的模型名称、接口地址和 API 密钥。",
+    "settings.invalid_url": "「{model}」的接口地址须为有效的 HTTP 或 HTTPS 地址。",
+    "settings.url_scheme": "{model} 的接口地址须以 http:// 或 https:// 开头。",
+    "workspace.project_name": "项目名称",
+    "workspace.project_actions": "项目操作",
+    "workspace.rename": "重命名",
+    "workspace.delete": "删除",
+    "common.cancel": "取消",
+    "common.close": "关闭",
+    "aria.scroll_bottom": "滚动到底部",
+    "composer.region": "消息输入区",
+    "composer.send": "发送",
+    "composer.stop": "打断",
+    "assistant.no_response": "（未生成最终答复）",
+    "assistant.error": "发生错误：{message}",
+    "toast.session_removed": "该会话已失效或不可用，已从历史列表中移除。",
+    "toast.load_project_failed": "暂时无法加载该项目，请稍后重试。",
+    "dev.sidebar": "开发者侧边栏",
+    "dev.toggle": "收起/展开开发者侧边栏",
+    "dev.summary": "工具执行摘要",
+    "dev.no_summary": "（无摘要）",
+  },
+  en: {
+    "workspace.projects": "Projects",
+    "workspace.modules": "Project sections",
+    "workspace.new_project": "New project",
+    "workspace.untitled": "Untitled project",
+    "workspace.no_projects": "No projects yet",
+    "workspace.edit": "AI Editing",
+    "workspace.media": "Project Media",
+    "workspace.results": "Finished Videos",
+    "workspace.settings": "Models & Services",
+    "workspace.start": "Start editing",
+    "workspace.start_help": "Add images or videos in Project Media, then describe your edit.",
+    "workspace.start_no_project": "Create or select a project in the sidebar to start editing.",
+    "workspace.import": "Upload media",
+    "workspace.import_file": "Select files",
+    "workspace.import_folder": "Select folder",
+    "workspace.no_media": "No media yet",
+    "workspace.no_media_help": "Upload or drop images and videos, then send them from AI Editing.",
+    "workspace.media_no_project": "Create or select a project to upload media.",
+    "workspace.create_failed": "Could not create the project. Try again.",
+    "workspace.create_confirm": "Create",
+    "workspace.rename_project": "Rename project",
+    "workspace.rename_confirm": "Save",
+    "workspace.name_required": "Enter a project name.",
+    "workspace.duplicate_name": "A project already has that name. Choose another.",
+    "workspace.rename_failed": "Could not save the project name. Try again.",
+    "workspace.create_busy": "Wait for the current operation to finish before creating a project.",
+    "workspace.rename_missing": "This project is no longer in the list.",
+    "workspace.delete_project": "Delete project",
+    "workspace.delete_prompt": "Delete “{name}” and its media and finished videos?",
+    "workspace.delete_confirm": "Delete",
+    "workspace.delete_busy": "Wait for the current operation to finish before deleting a project.",
+    "workspace.delete_failed": "Could not delete the project. Try again.",
+    "workspace.no_results": "No finished videos yet",
+    "workspace.no_results_help": "Rendered videos will appear here.",
+    "workspace.download": "Download",
+    "workspace.pending_media": "Attached media",
+    "workspace.uploading_switch": "Wait for the upload to finish before switching projects.",
+    "main.greeting": "🎬 Hello, creator",
+    "aria.sidebar": "Sidebar",
+    "aria.sidebar_scroll": "Project sidebar",
+    "composer.placeholder": "Describe your edit",
+    "assistant.placeholder": "Preparing a response…",
+    "sidebar.new_chat": "New chat",
+    "sidebar.history_title": "Chat history",
+    "sidebar.history_empty": "No chats yet",
+    "sidebar.history_aria": "Chat history list",
+    "common.retry_after_suffix": " (try again in {seconds}s)",
+    "toast.interrupt_failed": "Could not stop the response: {msg}",
+    "toast.pending_limit": "You can attach up to {max} files. Send or remove some before adding more.",
+    "toast.pending_limit_partial": "Only the first {remain} files will upload. The limit is {max}.",
+    "toast.uploading": "Uploading media… {pct}%{extra}",
+    "toast.uploading_file": "Uploading {i} of {n}: {name}… {pct}%{extra}",
+    "toast.upload_failed": "Upload failed: {msg}",
+    "toast.folder_picker_unavailable": "This browser does not support folder selection. Select files instead.",
+    "toast.upload_project_changed": "The active project changed. Select files again in the intended project.",
+    "toast.delete_failed": "Could not delete: {msg}",
+    "toast.uploading_cannot_send": "Wait for the upload to finish before sending.",
+    "toast.switch_while_streaming": "Wait for the response to finish or stop it before switching projects.",
+    "toast.session_restore_unavailable": "Could not restore the session. Your local session ID was kept. Refresh or try again later.",
+    "toast.media_all_filtered": "Select video or image files.",
+    "toast.media_partial_filtered": "Skipped {n} unsupported files.",
+    "toast.audio_not_supported": "Audio-only uploads are unavailable.",
+    "tool.card.default_name": "Tool call",
+    "tool.card.fallback_name": "MCP tool",
+    "tool.preview.render_title": "Finished video preview",
+    "tool.preview.other_videos": "Other videos",
+    "tool.preview.videos": "Videos",
+    "tool.preview.images": "Images",
+    "tool.preview.audio": "Audio",
+    "tool.preview.listen": "Listen",
+    "tool.preview.split_shots": "Detected shots",
+    "tool.preview.btn_modal": "Preview",
+    "tool.preview.btn_open": "Open",
+    "tool.preview.more_items": "{n} more items",
+    "tool.preview.more_audios": "{n} more audio files",
+    "tool.preview.label.audio": "Audio {i}",
+    "tool.preview.label.video": "Video {i}",
+    "tool.preview.label.image": "Image {i}",
+    "tool.preview.label.shot": "Shot {i}",
+    "preview.unsupported": "Inline preview is unavailable for this file type:",
+    "preview.open_download": "Open or download",
+    "settings.language": "Interface language",
+    "subtitles.language": "Rough-cut subtitles",
+    "subtitles.chinese": "Chinese",
+    "subtitles.english": "English",
+    "subtitles.review": "Review subtitles",
+    "subtitles.cue": "Subtitle {number}",
+    "subtitles.render": "Render video",
+    "subtitles.download": "Download subtitles",
+    "settings.llm": "Language model (LLM)",
+    "settings.vlm": "Vision model (VLM)",
+    "settings.tts": "Text-to-speech (TTS)",
+    "settings.transition": "AI transitions",
+    "settings.pexels": "Pexels media search",
+    "settings.model": "Model name",
+    "settings.url": "API URL",
+    "settings.key": "API key",
+    "settings.required": "Enter a model name, API URL, and API key for {model} in Models & Services.",
+    "settings.invalid_url": "The API URL for {model} must be a valid HTTP or HTTPS address.",
+    "settings.url_scheme": "The API URL for {model} must start with http:// or https://.",
+    "workspace.project_name": "Project name",
+    "workspace.project_actions": "Project actions",
+    "workspace.rename": "Rename",
+    "workspace.delete": "Delete",
+    "common.cancel": "Cancel",
+    "common.close": "Close",
+    "aria.scroll_bottom": "Scroll to bottom",
+    "composer.region": "Message input",
+    "composer.send": "Send",
+    "composer.stop": "Stop",
+    "assistant.no_response": "No final response was generated.",
+    "assistant.error": "Error: {message}",
+    "toast.session_removed": "This session is unavailable and was removed from the history list.",
+    "toast.load_project_failed": "Could not load this project. Try again later.",
+    "dev.sidebar": "Developer sidebar",
+    "dev.toggle": "Toggle developer sidebar",
+    "dev.summary": "Tool execution summary",
+    "dev.no_summary": "No summary",
   },
 };
 
@@ -122,7 +277,7 @@ function __osFormat(tpl, vars) {
 }
 
 function __t(key, vars) {
-  return __osFormat(__OS_I18N.zh[key] ?? key, vars);
+  return __osFormat(__OS_I18N[interfaceLanguage][key] ?? key, vars);
 }
 
 function __applyI18n(root = document) {
@@ -153,6 +308,7 @@ function __applyI18n(root = document) {
   });
 }
 
+document.documentElement.lang = interfaceLanguage === "en" ? "en" : "zh-CN";
 __applyI18n();
 
 /** Thrown by ApiClient for HTTP failures; callers use `status` (e.g. 404 vs transient). */
@@ -770,7 +926,7 @@ class ChatUI {
     }
     const cur = this.currentAssistant;
     cur.rawText = (text ?? cur.rawText ?? "").trim();
-    this.setBubbleContent(cur.bubbleEl, cur.rawText || "（未生成最终答复）");
+    this.setBubbleContent(cur.bubbleEl, cur.rawText || __t("assistant.no_response"));
     this.currentAssistant = null;
     this.maybeAutoScroll(wasNearBottom, { behavior: "auto" });
   }
@@ -874,14 +1030,14 @@ class ChatUI {
       labels[full] ??
       labels[name] ??
       labels[String(full).toLowerCase()] ??
-      labels[String(name).toLowerCase()];
+      labels[String(name).toLowerCase()] ??
+      labels[String(name).replace(/^storyline_/, "")];
 
     if (hit != null) {
       if (typeof hit === "string") return String(hit);
 
-      if (hit && typeof hit === "object") {
-        if (hit.zh != null) return String(hit.zh);
-      }
+      const localized = hit[interfaceLanguage] ?? hit.zh;
+      if (localized != null) return String(localized);
     }
 
     if (this._toolUi && this._toolUi.hideRawToolName) return __t("tool.card.default_name");
@@ -1284,7 +1440,7 @@ class ChatUI {
 
     let summaryText = "";
     if (summary == null) {
-      summaryText = "（无 summary）";
+      summaryText = __t("dev.no_summary");
     } else if (typeof summary === "string") {
       summaryText = summary;
     } else {
@@ -1687,9 +1843,9 @@ class ChatUI {
 
     let key = "";
     try {
-      key = (typeof summary === "string") ? summary : JSON.stringify(summary);
+      key = interfaceLanguage + ":" + (typeof summary === "string" ? summary : JSON.stringify(summary));
     } catch {
-      key = String(summary);
+      key = interfaceLanguage + ":" + String(summary);
     }
 
     if (dom.preview._lastMediaKey === key) return;
@@ -2396,10 +2552,16 @@ class App {
     if (replayHistory) this._replaySnapshotHistory(snapshot);
     this.projectAttachments.clear();
     this.projectResults.clear();
+    let draft = null;
     for (const item of this._snapshotHistory(snapshot)) {
       if (item?.role === "user") this.trackProjectAttachments(item.attachments);
-      if (item?.role === "tool" && item.state === "success") this.trackProjectResult(item);
+      if (item?.role === "tool" && ["success", "complete"].includes(item.state)) {
+        this.trackProjectResult(item);
+        if (item.summary?.subtitle_draft) draft = item.summary.subtitle_draft;
+        if (draft && item.summary?.reviewed_subtitle_id === draft.id) draft = null;
+      }
     }
+    this.showSubtitleDraft(draft);
     this.setPending(snapshot.pending_media || []);
     this._syncStreamingStateFromSnapshot(snapshot);
   }
@@ -2538,7 +2700,7 @@ class App {
     this._removeSessionFromHistory(sid);
     this._renderSessionHistory(this.sessionId);
 
-    const msg = "该会话已失效或不可用，已从历史列表中移除。";
+    const msg = __t("toast.session_removed");
     if (this.ui && typeof this.ui.showToast === "function") {
       this.ui.showToast(msg);
       setTimeout(() => this.ui.hideToast(), 2000);
@@ -2619,15 +2781,10 @@ class App {
   _updateSendButtonUI() {
     if (!this.sendBtn) return;
 
-    if (this.streaming) {
-      this.sendBtn.innerHTML = this._sendIconStop;
-      this.sendBtn.setAttribute("aria-label", "打断");
-      this.sendBtn.title = "打断";
-    } else {
-      this.sendBtn.innerHTML = this._sendIconSend;
-      this.sendBtn.setAttribute("aria-label", "发送");
-      this.sendBtn.title = "发送";
-    }
+    const label = __t(this.streaming ? "composer.stop" : "composer.send");
+    this.sendBtn.innerHTML = this.streaming ? this._sendIconStop : this._sendIconSend;
+    this.sendBtn.setAttribute("aria-label", label);
+    this.sendBtn.title = label;
   }
 
   async interruptTurn() {
@@ -2709,6 +2866,8 @@ class App {
     let added = false;
     for (const item of this.ui._extractMediaItemsFromSummary(tool.summary)) {
       if (item.kind !== "video" || this.projectResults.has(item.url)) continue;
+      const subtitlePath = tool.summary?.subtitle_path;
+      if (subtitlePath) item.subtitleUrl = this.ui._normalizePreviewUrl(subtitlePath);
       this.projectResults.set(item.url, item);
       added = true;
     }
@@ -2778,6 +2937,14 @@ class App {
     link.download = item.name;
     link.textContent = __t("workspace.download");
     info.append(name, link);
+    if (item.subtitleUrl) {
+      const subtitles = document.createElement("a");
+      subtitles.className = "workspace-button";
+      subtitles.href = item.subtitleUrl;
+      subtitles.download = "captions.srt";
+      subtitles.textContent = __t("subtitles.download");
+      info.append(subtitles);
+    }
     card.append(video, info);
     return card;
   }
@@ -2819,7 +2986,7 @@ class App {
 
     const title = panel.querySelector(".sidebar-panel-title").textContent;
     if (!fields.model || !fields.base_url || !fields.api_key) {
-      return { error: `请在「模型与服务」填写 ${title} 的模型名称、接口地址和 API 密钥。` };
+      return { error: __t("settings.required", { model: title }) };
     }
 
     try {
@@ -2830,7 +2997,7 @@ class App {
     } catch {
       // The same message covers malformed and unsupported addresses.
     }
-    return { error: `「${title}」的接口地址须为有效的 HTTP 或 HTTPS 地址。` };
+    return { error: __t("settings.invalid_url", { model: title }) };
   }
 
   _makeChatSendPayload(text, attachment_ids) {
@@ -2838,10 +3005,10 @@ class App {
     for (const [kind, { model, base_url, api_key }] of Object.entries(custom_models)) {
       const label = kind.toUpperCase();
       if (!model || !base_url || !api_key) {
-        return { error: `请在「模型与服务」填写 ${label} 的模型名称、接口地址和 API 密钥。` };
+        return { error: __t("settings.required", { model: label }) };
       }
       if (!/^https?:\/\//.test(base_url)) {
-        return { error: `${label} 的接口地址须以 http:// 或 https:// 开头。` };
+        return { error: __t("settings.url_scheme", { model: label }) };
       }
     }
 
@@ -2861,7 +3028,8 @@ class App {
       payload: {
         text,
         attachment_ids,
-        lang: "zh",
+        lang: interfaceLanguage,
+        subtitle_language: $("#subtitleLanguage").value,
         llm_model: CUSTOM_MODEL_KEY,
         vlm_model: CUSTOM_MODEL_KEY,
         service_config,
@@ -2899,6 +3067,8 @@ class App {
     if (this.sendBtn) this.sendBtn.disabled = disableSend;
 
     this.promptInput.disabled = !this.sessionId;
+    $("#subtitleLanguage").disabled = !this.sessionId || this.streaming;
+    $("#renderSubtitles").disabled = !this.sessionId || this.streaming || this.uploading;
     const disableUpload = !this.sessionId || this.uploading;
     if (this.workspaceUpload) this.workspaceUpload.disabled = disableUpload;
     if (disableUpload) this._setUploadOptionsOpen(false);
@@ -2947,7 +3117,7 @@ class App {
         this._handleMissingSessionOnClick(id);
         return;
       }
-      this.ui.showToast("暂时无法加载该项目，请稍后重试。");
+      this.ui.showToast(__t("toast.load_project_failed"));
       setTimeout(() => this.ui.hideToast(), 2000);
     }
   }
@@ -3268,6 +3438,46 @@ class App {
   }
 
   bindUI() {
+    $("#subtitleReview").addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!this.ws || this.streaming || this.uploading || this._switchLockUntilAssistantStart || !this.subtitleDraft) return;
+      const fields = [...$("#subtitleCues").querySelectorAll("textarea")];
+      const blank = fields.find(field => !field.value.trim());
+      if (blank) {
+        blank.value = "";
+        blank.reportValidity();
+        return;
+      }
+      this._setSwitchLock();
+      $("#renderSubtitles").disabled = true;
+      const text = __t("subtitles.render");
+      this.ui.appendUserMessage(text, []);
+      this.ws.send("chat.send", {
+        text,
+        lang: interfaceLanguage,
+        subtitle_review: { id: this.subtitleDraft.id, texts: fields.map(field => field.value.trim()) },
+      });
+    });
+
+    const languageSelect = $("#interfaceLanguage");
+    languageSelect.value = interfaceLanguage;
+    languageSelect.addEventListener("change", () => {
+      interfaceLanguage = languageSelect.value;
+      localStorage.setItem(LANGUAGE_KEY, interfaceLanguage);
+      document.documentElement.lang = interfaceLanguage === "en" ? "en" : "zh-CN";
+      __applyI18n();
+      this._renderSessionHistory(this.sessionId);
+      this._updateSendButtonUI();
+      for (const [id, card] of this.ui.toolDomById) {
+        card.nameEl.textContent = this.ui._toolDisplayName(card.data.server, card.data.name);
+        const media = this.ui.toolMediaDomById.get(id);
+        if (media) this.ui._renderToolMediaPreview(media, card.data);
+      }
+      $("#subtitleCues").querySelectorAll("label span").forEach((label, i) => {
+        label.textContent = __t("subtitles.cue", { number: i + 1 });
+      });
+    });
+
     this.workspaceTabs.forEach((tab, index) => {
       tab.addEventListener("click", () => this.setWorkspace(tab.dataset.workspaceTab));
       tab.addEventListener("keydown", (event) => {
@@ -3679,6 +3889,10 @@ class App {
         summary: data.summary,
         is_error: !!data.is_error,
       });
+      if (!data.is_error && data.summary?.subtitle_draft) this.showSubtitleDraft(data.summary.subtitle_draft);
+      if (!data.is_error && this.subtitleDraft && data.summary?.reviewed_subtitle_id === this.subtitleDraft.id) {
+        this.showSubtitleDraft(null);
+      }
       if (!data.is_error && this.trackProjectResult(data) && document.body.dataset.workspace === "results") {
         this.renderProjectWorkspace();
       }
@@ -3694,6 +3908,7 @@ class App {
       this.ui.clearAll();
       this.projectAttachments.clear();
       this.projectResults.clear();
+      this.showSubtitleDraft(null);
       this.renderProjectWorkspace();
       return;
     }
@@ -3710,13 +3925,40 @@ class App {
       // 用 endAssistantTurn 结束当前流式气泡：
       // - 有 partial：保留已输出内容，并追加错误说明
       // - 无 partial：直接显示错误
-      const text = partial
-        ? `${partial}\n\n（发生错误：${msg}）`
-        : `发生错误：${msg}`;
+      const error = __t("assistant.error", { message: msg });
+      const text = partial ? `${partial}\n\n${error}` : error;
 
       this.ui.endAssistantTurn(text);
       return;
     }
+  }
+
+  showSubtitleDraft(draft) {
+    if (draft?.id === this.subtitleDraft?.id) return;
+    this.subtitleDraft = draft;
+    const form = $("#subtitleReview");
+    form.hidden = !draft;
+    const cues = $("#subtitleCues");
+    cues.replaceChildren();
+    draft?.captions.forEach(([start, end, text], index) => {
+      const cue = document.createElement("div");
+      cue.className = "subtitle-cue";
+      const original = document.createElement("div");
+      original.lang = "zh-CN";
+      original.textContent = `${(start / 1000).toFixed(2)}–${(end / 1000).toFixed(2)} s · ${draft.original[index][2]}`;
+      const label = document.createElement("label");
+      const name = document.createElement("span");
+      name.textContent = __t("subtitles.cue", { number: index + 1 });
+      const field = document.createElement("textarea");
+      field.className = "sidebar-input";
+      field.required = true;
+      field.maxLength = 500;
+      field.lang = draft.language === "en" ? "en" : "zh-CN";
+      field.value = text;
+      label.append(name, field);
+      cue.append(original, label);
+      cues.append(cue);
+    });
   }
 
   sendPrompt() {

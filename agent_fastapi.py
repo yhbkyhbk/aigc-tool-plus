@@ -46,7 +46,7 @@ SRC_DIR = os.path.join(ROOT_DIR, "src")
 if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
-from open_storyline.agent import build_agent, ClientContext, ModelAuthenticationError
+from open_storyline.agent import build_agent, build_chat_model, ClientContext, ModelAuthenticationError
 from open_storyline.utils.prompts import get_prompt
 from open_storyline.utils.media_handler import scan_media_dir
 from open_storyline.utils.ai_transition_cancel import (
@@ -55,6 +55,8 @@ from open_storyline.utils.ai_transition_cancel import (
 )
 from open_storyline.config import load_settings, default_config_path, read_model_api_key_env
 from open_storyline.config import Settings
+from open_storyline import mandarin_edit
+from open_storyline.nodes.core_nodes.asr_node import LocalASRNode
 from open_storyline.storage.agent_memory import ArtifactStore
 from open_storyline.mcp.hooks.node_interceptors import ToolInterceptor
 from open_storyline.mcp.hooks.chat_middleware import set_mcp_log_sink, reset_mcp_log_sink
@@ -3062,6 +3064,93 @@ async def mcp_sink_context(sink_func):
         reset_mcp_log_sink(token)
 
 
+async def _export_mandarin_edit(state, sess, media, phrases, out_q, subtitle_language=None, review=None):
+    zh = sess.lang == "zh"
+    source = Path(media.path).resolve()
+
+    async def run_step(name, operation, summarize=None):
+        event = {"tool_call_id": uuid.uuid4().hex, "server": "storyline", "name": name}
+        await out_q.put(("mcp", {**event, "type": "tool_start"}))
+        try:
+            result = await operation()
+        except Exception as exc:
+            await out_q.put(("mcp", {
+                **event, "type": "tool_end", "is_error": True, "summary": {"error": str(exc)},
+            }))
+            raise
+        summary = summarize(result) if summarize else {}
+        await out_q.put(("mcp", {**event, "type": "tool_end", "summary": summary}))
+        return result
+
+    async def analyze():
+        if not source.is_file():
+            raise ValueError("The source video is no longer available. Upload it again.")
+        if not hasattr(state, "mandarin_asr"):
+            state.mandarin_asr = LocalASRNode(state.cfg)
+        duration, sentences = await mandarin_edit.probe_and_transcribe(state.mandarin_asr, source)
+        return mandarin_edit.make_edit(sentences, phrases, duration)
+
+    async def translate(captions):
+        try:
+            if sess.chat_model_key == CUSTOM_MODEL_KEY:
+                override = sess.custom_llm_config
+                if not override or not override.get("api_key"):
+                    raise ValueError("Configure your language model in Models & Services.")
+            else:
+                override, error = _resolve_builtin_model_override("llm", sess.cfg.llm)
+                if error:
+                    raise ValueError(error)
+            model = await build_chat_model(sess.cfg.llm, override)
+            async with asyncio.timeout(120):
+                return await mandarin_edit.translate_captions(captions, model)
+        except Exception as exc:
+            raise ValueError("English subtitle translation failed. Check the language model and retry the edit.") from exc
+
+    directory = (Path(state.cfg.project.outputs_dir) / sess.session_id / "render_video" / uuid.uuid4().hex).resolve()
+    font = Path(ROOT_DIR) / "resource" / "fonts" / "SourceHanSansSC" / "SourceHanSansSC-Normal.otf"
+    try:
+        if review:
+            draft, texts = review
+            if not source.is_file():
+                raise ValueError("The source video is no longer available. Upload it again.")
+            retained = draft["retained"]
+            captions = mandarin_edit.replace_caption_text(draft["captions"], texts)
+            subtitle_language = draft["language"]
+        else:
+            retained, captions = await run_step("storyline_local_asr", analyze)
+            if subtitle_language:
+                async def prepare_draft():
+                    translated = await translate(captions) if subtitle_language == "en" else captions
+                    return {
+                        "id": uuid.uuid4().hex, "language": subtitle_language, "media_id": media.id,
+                        "original": captions, "captions": translated, "retained": retained,
+                    }
+
+                await run_step("storyline_subtitle_review", prepare_draft, lambda draft: {"subtitle_draft": draft})
+                return ("请核对字幕，然后选择「渲染视频」。" if zh else
+                        "Review the subtitles, then select Render video.")
+
+        await run_step(
+            "storyline_render_video", lambda: mandarin_edit.render(source, directory, retained, captions, font),
+            lambda output: {
+                "preview_urls": [str(output)],
+                "subtitle_path": str(output.with_name("captions.srt")),
+                "reviewed_subtitle_id": review[0]["id"] if review else None,
+            },
+        )
+    except (RuntimeError, OSError, ValueError) as exc:
+        logger.warning("Mandarin edit failed in session %s: %s", sess.session_id, exc)
+        if isinstance(exc, ValueError):
+            return f"未能导出视频。{exc}" if zh else f"Could not export the video. {exc}"
+        return ("未能导出视频。请查看工具卡片中的错误。" if zh else
+                "Could not export the video. See the tool card for the error.")
+    language_name = ("英文" if subtitle_language == "en" else "中文") if zh else (
+        "English" if subtitle_language == "en" else "Chinese"
+    )
+    return (f"已导出 1080 × 1920 的竖版 MP4，保留原声并添加{language_name}字幕。视频可在成片中查看。"
+            if zh else f"Exported a 1080 × 1920 MP4 with original audio and {language_name} subtitles. Open Finished Videos to play it.")
+
+
 @app.websocket("/ws/sessions/{session_id}/chat")
 async def ws_chat(ws: WebSocket, session_id: str):
     cfg = app.state.cfg
@@ -3258,9 +3347,54 @@ async def ws_chat(ws: WebSocket, session_id: str):
                             lang = requested_lang.strip().lower()
                             if lang in ("zh", "en"):
                                 sess.lang = lang
+                        subtitle_language = data.get("subtitle_language")
+                        if subtitle_language not in (None, "zh", "en"):
+                            await ws_send(ws, "error", {"message": "Choose Chinese or English subtitles."})
+                            continue
+                        review = None
+                        if "subtitle_review" in data:
+                            approval = data["subtitle_review"]
+                            draft_id = approval.get("id") if isinstance(approval, dict) else None
+                            draft = None
+                            if isinstance(draft_id, str) and draft_id:
+                                for record in reversed(sess.history):
+                                    summary = record.get("summary")
+                                    if record.get("state") != "complete" or not isinstance(summary, dict):
+                                        continue
+                                    if record.get("name") == "storyline_render_video" and summary.get("reviewed_subtitle_id") == draft_id:
+                                        break
+                                    candidate = summary.get("subtitle_draft")
+                                    if (
+                                        record.get("name") == "storyline_subtitle_review"
+                                        and isinstance(candidate, dict) and candidate.get("id") == draft_id
+                                    ):
+                                        draft = candidate
+                                        break
+                            if not draft:
+                                await ws_send(ws, "error", {"message": "This subtitle draft is unavailable or was already rendered."})
+                                continue
+                            review = (draft, approval.get("texts"))
+
+                        phrases = mandarin_edit.requested_phrases(prompt, subtitles_selected=subtitle_language == "en")
+                        preview_plan = bool(phrases and mandarin_edit.plan_requested(prompt))
+                        prior_plan = None
+                        previous = sess.lc_messages[-1] if sess.lc_messages else None
+                        if isinstance(previous, AIMessage) and mandarin_edit.plan_confirmed(prompt):
+                            prior_plan = previous.additional_kwargs.get(mandarin_edit.PLAN_KEY)
+                            if isinstance(prior_plan, dict):
+                                phrases = prior_plan.get("phrases", [])
+                                subtitle_language = prior_plan.get("subtitle_language")
+
+                        if subtitle_language == "en" and not phrases and not review:
+                            await ws_send(ws, "error", {
+                                "message": "English subtitles work with the Mandarin rough cut. Request a vertical edit and quote the Mandarin phrase to remove."
+                            })
+                            continue
+
                         # 0.1) 可能需要重建 agent（比如切换到 __custom__ 或者自定义配置变化）
                         try:
-                            await sess.ensure_agent()
+                            if not phrases and not review:
+                                await sess.ensure_agent()
                         except ModelAuthenticationError as e:
                             model_key = sess.chat_model_key if e.role == "LLM" else sess.vlm_model_key
                             if model_key == CUSTOM_MODEL_KEY:
@@ -3284,8 +3418,17 @@ async def ws_chat(ws: WebSocket, session_id: str):
                             sess.client_context.lang = sess.lang
 
                         # 1) 从 pending 里拿本次要发送的附件
-                        attachments = await sess.take_pending_media_for_message(attachment_ids)
+                        attachments = [] if review else await sess.take_pending_media_for_message(attachment_ids)
                         attachments_public = [sess.public_media(m) for m in attachments]
+                        edit_sources = [media for media in attachments if media.kind == "video"]
+                        if review:
+                            draft_media = sess.load_media.get(review[0]["media_id"])
+                            edit_sources = [draft_media] if draft_media else []
+                        elif isinstance(prior_plan, dict):
+                            previous_source = sess.load_media.get(prior_plan.get("media_id"))
+                            edit_sources = [previous_source] if previous_source else []
+                        elif phrases and not attachments:
+                            edit_sources = [media for media in sess.load_media.values() if media.kind == "video"]
 
                         # 统计本轮和累计发送了几个素材
                         turn_attached_count = len(attachments)
@@ -3369,6 +3512,40 @@ async def ws_chat(ws: WebSocket, session_id: str):
                         async def pump_agent():
                             nonlocal new_messages
                             try:
+                                if phrases or review:
+                                    zh = sess.lang == "zh"
+                                    plan_data = {}
+                                    if len(edit_sources) != 1:
+                                        reply = ("请附上一段需要剪辑的口播视频。" if zh else
+                                                 "Attach one narration video to edit.")
+                                    elif preview_plan:
+                                        subtitle_name = ("英文" if subtitle_language == "en" else "中文") if zh else (
+                                            "English" if subtitle_language == "en" else "Chinese"
+                                        )
+                                        review_note = ("确认后先核对字幕，再渲染视频。" if zh else
+                                                       " After confirmation, you can review the subtitles before rendering.") if subtitle_language else ""
+                                        reply = (
+                                            "我会根据本地语音识别定位指定语句，剪掉它和前后停顿，保留其余原声，"
+                                            f"添加{subtitle_name}字幕并导出 1080 × 1920 的 MP4。请回复「确认」。"
+                                            if zh else
+                                            "I’ll locate the quoted phrase with local speech recognition, trim it and the "
+                                            f"adjacent pauses, preserve the remaining original audio, and add {subtitle_name} subtitles. "
+                                            "The export will be a 1080 × 1920 MP4. Reply “confirm” to start."
+                                        ) + review_note
+                                        plan_data[mandarin_edit.PLAN_KEY] = {
+                                            "media_id": edit_sources[0].id, "phrases": phrases,
+                                            "subtitle_language": subtitle_language,
+                                        }
+                                    else:
+                                        reply = await _export_mandarin_edit(
+                                            app.state, sess, edit_sources[0], phrases, out_q,
+                                            subtitle_language, review,
+                                        )
+                                    new_messages.append(AIMessage(content=reply, additional_kwargs=plan_data))
+                                    await out_q.put(("assistant.delta", reply))
+                                    await out_q.put(("agent.done", None))
+                                    return
+
                                 stream = sess.agent.astream(
                                     {"messages": _merged_messages},
                                     context=sess.client_context,

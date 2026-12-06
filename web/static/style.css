@@ -747,6 +747,26 @@ body.dev-mode.devbar-collapsed .devbar-sid{ display:none; }
   padding-top: 10px;
   border-top: 1px solid var(--border-weak);
 }
+.subtitle-language {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-end: auto;
+  color: var(--muted);
+  font-size: 13px;
+}
+.subtitle-language select { width: auto; }
+.subtitle-review { padding: 10px 8px; }
+.subtitle-review h2 { margin: 0 0 8px; font-size: 15px; }
+.subtitle-cues { max-height: 24vh; overflow: auto; margin-bottom: 10px; }
+.subtitle-cue {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 10px;
+  padding-block: 6px;
+}
+.subtitle-cue label { display: grid; gap: 4px; }
+.subtitle-cue textarea { width: 100%; min-height: 46px; padding-block: 5px; resize: vertical; }
 .send-btn{
   width: 44px;
   height: 44px;

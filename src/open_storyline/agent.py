@@ -182,6 +182,20 @@ class ClientContext:
     lang: str = "zh" # Default language: Chinese
 
 
+async def build_chat_model(cfg: LLMConfig, override: Optional[dict] = None) -> ChatOpenAI:
+    options = override or {}
+    model = options.get("model", cfg.model)
+    base_url = (options.get("base_url", cfg.base_url) or "").strip().rstrip("/")
+    timeout = options.get("timeout", cfg.timeout)
+    api_key = await resolve_validated_model_key(cfg, base_url, options.get("api_key", cfg.api_key), model, "LLM", timeout)
+    return ChatOpenAI(
+        model=model, base_url=base_url, api_key=api_key,
+        default_headers={"api-key": api_key, "Content-Type": "application/json"},
+        timeout=timeout, temperature=options.get("temperature", cfg.temperature),
+        streaming=True, max_retries=options.get("max_retries", cfg.max_retries),
+    )
+
+
 async def build_agent(
     cfg: Settings,
     session_id: str,
@@ -198,32 +212,7 @@ async def build_agent(
         u = (u or "").strip()
         return u.rstrip("/") if u else u
     
-    # 1) LLM: use user input from form first, fall back to config.toml
-    llm_model = _get(llm_override, "model", cfg.llm.model)
-    llm_base_url = _norm_url(_get(llm_override, "base_url", cfg.llm.base_url))
-    llm_api_key = _get(llm_override, "api_key", cfg.llm.api_key)
-    llm_timeout = _get(llm_override, "timeout", cfg.llm.timeout)
-    llm_temperature = _get(llm_override, "temperature", cfg.llm.temperature)
-    llm_max_retries = _get(llm_override, "max_retries", cfg.llm.max_retries)
-
-    # Validate LLM API key before creating the model
-    llm_api_key = await resolve_validated_model_key(
-        cfg.llm, llm_base_url, llm_api_key, llm_model, "LLM", llm_timeout
-    )
-
-    llm = ChatOpenAI(
-        model=llm_model,
-        base_url=llm_base_url,
-        api_key=llm_api_key,
-        default_headers={
-            "api-key": llm_api_key,
-            "Content-Type": "application/json",
-        },
-        timeout=llm_timeout,
-        temperature=llm_temperature,
-        streaming=True,
-        max_retries=llm_max_retries,
-    )
+    llm = await build_chat_model(cfg.llm, llm_override)
 
     # 2) VLM: same priority as above
     vlm_model = _get(vlm_override, "model", cfg.vlm.model)

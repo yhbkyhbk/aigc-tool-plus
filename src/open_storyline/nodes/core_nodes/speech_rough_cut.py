@@ -232,7 +232,7 @@ class SpeechRoughCutNode(BaseNode):
                     return t - deleted_before
                 if start <= t <= end:
                     return start - deleted_before  # timestamp falls in deleted segment
-            return t - prefix[-1][2]
+            return t - total  # after the last deleted range: subtract every deletion
 
         new_json = []
         for item in rough_cut_json:
