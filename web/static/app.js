@@ -7,6 +7,12 @@ const CUSTOM_MODEL_KEY = "__custom__";
 const SESSION_ID_KEY = "openstoryline_session_id";
 const SESSION_LIST_KEY = "openstoryline_session_list_v1";
 const LANGUAGE_KEY = "openstoryline_language";
+const WORKSPACE_PANELS = {
+  media: "workspaceMedia",
+  edit: "workspaceEdit",
+  results: "workspaceResults",
+  settings: "workspaceSettings",
+};
 let interfaceLanguage = localStorage.getItem(LANGUAGE_KEY) === "en" ? "en" : "zh";
 
 const __OS_I18N = {
@@ -109,6 +115,8 @@ const __OS_I18N = {
     "preview.unsupported": "该类型暂不支持内嵌预览：",
     "preview.open_download": "打开/下载",
     "settings.language": "界面语言",
+    "settings.menu": "设置",
+    "settings.models_help": "配置剪辑、配音和素材搜索使用的模型与服务。",
     "subtitles.language": "粗剪字幕",
     "subtitles.chinese": "中文",
     "subtitles.english": "英文",
@@ -229,6 +237,8 @@ const __OS_I18N = {
     "preview.unsupported": "Inline preview is unavailable for this file type:",
     "preview.open_download": "Open or download",
     "settings.language": "Interface language",
+    "settings.menu": "Settings",
+    "settings.models_help": "Connect the models and services used for editing, voiceover, and media search.",
     "subtitles.language": "Rough-cut subtitles",
     "subtitles.chinese": "Chinese",
     "subtitles.english": "English",
@@ -2155,6 +2165,8 @@ class App {
     this.projectAttachments = new Map();
     this.projectResults = new Map();
     this.workspaceTabs = [...document.querySelectorAll("[data-workspace-tab]")];
+    this.settingsMenuButton = $("#settingsMenuButton");
+    this.settingsMenu = $("#settingsMenu");
     this.workspaceUpload = $("#workspaceUpload");
     this.workspaceUploadOptions = $("#workspaceUploadOptions");
     this.workspaceChatScroll = 0;
@@ -2829,8 +2841,10 @@ class App {
 
   setWorkspace(name, { focus = false } = {}) {
     const current = document.body.dataset.workspace;
+    const panel = document.getElementById(WORKSPACE_PANELS[name]);
+    if (!panel) return;
+    // Models & Services has no nav tab; it opens from the Settings menu.
     const activeTab = this.workspaceTabs.find((tab) => tab.dataset.workspaceTab === name);
-    if (!activeTab) return;
 
     if (current !== name) {
       if (current === "edit") this.workspaceChatScroll = window.scrollY;
@@ -2840,19 +2854,23 @@ class App {
       }
       document.body.dataset.workspace = name;
 
-      for (const tab of this.workspaceTabs) {
+      this.workspaceTabs.forEach((tab, index) => {
         const selected = tab === activeTab;
         tab.setAttribute("aria-selected", String(selected));
-        tab.tabIndex = selected ? 0 : -1;
-        document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
+        // Keep one tab reachable with Tab even when no tab is selected.
+        tab.tabIndex = selected || (!activeTab && index === 0) ? 0 : -1;
+      });
+      for (const [key, id] of Object.entries(WORKSPACE_PANELS)) {
+        document.getElementById(id).hidden = key !== name;
       }
+      this.settingsMenuButton?.classList.toggle("is-current", name === "settings");
 
       this.renderProjectWorkspace();
       window.scrollTo(0, name === "edit" ? this.workspaceChatScroll : 0);
       if (name === "edit") this._autosizePrompt();
     }
 
-    if (focus) activeTab.focus();
+    if (focus) (activeTab || $("#workspaceSettingsTitle")).focus();
   }
 
   trackProjectAttachments(items) {
@@ -3437,6 +3455,118 @@ class App {
     }
   }
 
+  setInterfaceLanguage(lang) {
+    const next = lang === "en" ? "en" : "zh";
+    this._syncLanguageMenu(next);
+    if (next === interfaceLanguage) return;
+    interfaceLanguage = next;
+    localStorage.setItem(LANGUAGE_KEY, interfaceLanguage);
+    document.documentElement.lang = interfaceLanguage === "en" ? "en" : "zh-CN";
+    __applyI18n();
+    this.renderProjectWorkspace();
+    this._renderSessionHistory(this.sessionId);
+    this._updateSendButtonUI();
+    for (const [id, card] of this.ui.toolDomById) {
+      card.nameEl.textContent = this.ui._toolDisplayName(card.data.server, card.data.name);
+      const media = this.ui.toolMediaDomById.get(id);
+      if (media) this.ui._renderToolMediaPreview(media, card.data);
+    }
+    $("#subtitleCues").querySelectorAll("label span").forEach((label, i) => {
+      label.textContent = __t("subtitles.cue", { number: i + 1 });
+    });
+  }
+
+  _syncLanguageMenu(lang = interfaceLanguage) {
+    for (const item of this.settingsMenu.querySelectorAll("[data-interface-language]")) {
+      item.setAttribute("aria-checked", String(item.dataset.interfaceLanguage === lang));
+    }
+  }
+
+  _settingsMenuItems() {
+    return [...this.settingsMenu.querySelectorAll('[role^="menuitem"]')];
+  }
+
+  _isSettingsMenuOpen() {
+    return !this.settingsMenu.hidden;
+  }
+
+  openSettingsMenu(focusItem = "first") {
+    const items = this._settingsMenuItems();
+    this.settingsMenu.hidden = false;
+    this.settingsMenuButton.setAttribute("aria-expanded", "true");
+    (focusItem === "last" ? items[items.length - 1] : items[0])?.focus();
+  }
+
+  closeSettingsMenu({ restoreFocus = true } = {}) {
+    if (!this._isSettingsMenuOpen()) return;
+    this.settingsMenu.hidden = true;
+    this.settingsMenuButton.setAttribute("aria-expanded", "false");
+    if (restoreFocus) this.settingsMenuButton.focus();
+  }
+
+  bindSettingsMenu() {
+    const button = this.settingsMenuButton;
+    const menu = this.settingsMenu;
+    this._syncLanguageMenu();
+
+    button.addEventListener("click", () => {
+      if (this._isSettingsMenuOpen()) this.closeSettingsMenu();
+      else this.openSettingsMenu();
+    });
+    button.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && this._isSettingsMenuOpen()) {
+        event.preventDefault();
+        this.closeSettingsMenu();
+        return;
+      }
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      event.preventDefault();
+      this.openSettingsMenu(event.key === "ArrowUp" ? "last" : "first");
+    });
+
+    menu.addEventListener("keydown", (event) => {
+      const items = this._settingsMenuItems();
+      const index = items.indexOf(document.activeElement);
+      const last = items.length - 1;
+      const next = {
+        ArrowDown: index >= last ? 0 : index + 1,
+        ArrowUp: index <= 0 ? last : index - 1,
+        Home: 0,
+        End: last,
+      }[event.key];
+      if (next !== undefined) {
+        event.preventDefault();
+        items[next].focus();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        this.closeSettingsMenu();
+      } else if (event.key === "Tab") {
+        this.closeSettingsMenu({ restoreFocus: false });
+      }
+    });
+
+    $("#settingsMenuModels").addEventListener("click", () => {
+      this.closeSettingsMenu({ restoreFocus: false });
+      this.setWorkspace("settings", { focus: true });
+    });
+    for (const item of menu.querySelectorAll("[data-interface-language]")) {
+      item.addEventListener("click", () => {
+        this.setInterfaceLanguage(item.dataset.interfaceLanguage);
+        this.closeSettingsMenu();
+      });
+    }
+
+    // Outside click closes the menu. Focus returns to the trigger unless the click focused another control.
+    document.addEventListener("click", (event) => {
+      if (!this._isSettingsMenuOpen()) return;
+      if (menu.contains(event.target) || button.contains(event.target)) return;
+      const active = document.activeElement;
+      const focusMovedElsewhere = active && active !== document.body && !menu.contains(active);
+      this.closeSettingsMenu({ restoreFocus: !focusMovedElsewhere });
+    });
+  }
+
   bindUI() {
     $("#subtitleReview").addEventListener("submit", (event) => {
       event.preventDefault();
@@ -3459,24 +3589,7 @@ class App {
       });
     });
 
-    const languageSelect = $("#interfaceLanguage");
-    languageSelect.value = interfaceLanguage;
-    languageSelect.addEventListener("change", () => {
-      interfaceLanguage = languageSelect.value;
-      localStorage.setItem(LANGUAGE_KEY, interfaceLanguage);
-      document.documentElement.lang = interfaceLanguage === "en" ? "en" : "zh-CN";
-      __applyI18n();
-      this._renderSessionHistory(this.sessionId);
-      this._updateSendButtonUI();
-      for (const [id, card] of this.ui.toolDomById) {
-        card.nameEl.textContent = this.ui._toolDisplayName(card.data.server, card.data.name);
-        const media = this.ui.toolMediaDomById.get(id);
-        if (media) this.ui._renderToolMediaPreview(media, card.data);
-      }
-      $("#subtitleCues").querySelectorAll("label span").forEach((label, i) => {
-        label.textContent = __t("subtitles.cue", { number: i + 1 });
-      });
-    });
+    this.bindSettingsMenu();
 
     this.workspaceTabs.forEach((tab, index) => {
       tab.addEventListener("click", () => this.setWorkspace(tab.dataset.workspaceTab));
