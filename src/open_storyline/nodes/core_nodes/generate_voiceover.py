@@ -20,6 +20,7 @@ from open_storyline.utils.logging import get_logger
 from open_storyline.utils.parse_json import parse_json_dict
 from open_storyline.utils.prompts import get_prompt
 from open_storyline.utils.register import NODE_REGISTRY
+from open_storyline.utils.speech_align import align_units_to_wav
 
 logger = get_logger(__name__)
 
@@ -151,14 +152,23 @@ class GenerateVoiceoverNode(BaseNode):
             )
 
             duration = self._wav_duration_ms(wav_path)
-            voiceover.append(
-                {
-                    "voiceover_id": voiceover_id,
-                    "group_id": group_id,
-                    "path": str(wav_path),
-                    "duration": duration,
-                }
-            )
+            item = {
+                "voiceover_id": voiceover_id,
+                "group_id": group_id,
+                "path": str(wav_path),
+                "duration": duration,
+            }
+            # When each subtitle unit is spoken, so captions can follow the speech instead of text length.
+            unit_texts = [str((u or {}).get("text", "")) for u in (group or {}).get("subtitle_units") or []]
+            if unit_texts:
+                try:
+                    unit_timings = await asyncio.to_thread(align_units_to_wav, wav_path, unit_texts)
+                except Exception as exc:
+                    logger.warning("Could not align subtitles to %s: %s", wav_path, exc)
+                    unit_timings = None
+                if unit_timings:
+                    item["unit_timings"] = unit_timings
+            voiceover.append(item)
 
             node_state.node_summary.info_for_user(
                 f"Successfully generated {voiceover_id}",
@@ -710,7 +720,8 @@ class GenerateVoiceoverNode(BaseNode):
                 "voice": "alloy",
                 "response_format": "wav",
             },
-            timeout=120,
+            # Local models (e.g. on a laptop GPU) can take several times the audio length.
+            timeout=600,
         )
         response.raise_for_status()
         wav_path.write_bytes(response.content)

@@ -319,8 +319,18 @@ class TimeLine:
         
         # split text to sub-text
         final_text_durations, final_text_start_timestamps, text_clip_maps = [], [], []
-        for text, duration, start_timestamp, offset in zip(texts, text_durations, text_start_timestamps, text_tts_offset):
-            
+        for index, (text, duration, start_timestamp, offset) in enumerate(zip(texts, text_durations, text_start_timestamps, text_tts_offset)):
+
+            # Captions follow the measured speech when generate_voiceover timed each unit to its audio.
+            unit_timings = (tts_res[index].get("unit_timings") if tts_res and index < len(tts_res) else None) or []
+            if len(unit_timings) == len(text) and text:
+                voice_start = tts_res[index]['start_timestamp']
+                sub_start_timestamps = [voice_start + int(start) for start, _ in unit_timings]
+                sub_text_durations = [max(1, int(end) - int(start)) for start, end in unit_timings]
+                final_text_durations.append(sub_text_durations)
+                final_text_start_timestamps.append(sub_start_timestamps)
+                continue
+
             # obtain final start-timestamps and durations
             sub_text_durations = [int(len(sub_text) / len(''.join(text)) * duration) for sub_text in text]
             sub_start_timestamps = [start_timestamp + sum(sub_text_durations[:i]) for i in range(len(sub_text_durations))]
@@ -682,6 +692,16 @@ class PlanTimelineProNode(BaseNode):
                 'speech_rough_cut': None,
                 'title_clip_duration': 0,
             }
+
+        # The flag only applies to recorded-speech edits. If it was set without rough-cut output
+        # (e.g. on a generated-narration edit), plan from the grouped shots instead.
+        if is_speech_rough_cut is True and not (speech_rough_cut or {}).get("rough_cut_jsons") and group_clips.get("groups"):
+            node_state.node_summary.info_for_llm(
+                "is_speech_rough_cut was set but there is no speech_rough_cut output; planned the timeline "
+                "from the grouped clips instead. Set is_speech_rough_cut only after the speech_rough_cut tool."
+            )
+            is_speech_rough_cut = False
+            speech_rough_cut = None
 
         if is_speech_rough_cut is True and speech_rough_cut is None:
             node_state.node_summary.add_error("The input clips are from speech rough cut, but no clips info is found in the input. Check whether the prior node `speech_rough_cut` output is correct.")

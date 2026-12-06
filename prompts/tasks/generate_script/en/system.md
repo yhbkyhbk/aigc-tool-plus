@@ -16,7 +16,7 @@ The input consists of four parts:
 4. **[group_infos]**: Multiple groups, each representing a segment of the video. Key fields:
 
    * `summary`: The narrative purpose of this segment.
-   * `script_chars_budget`: **Key constraint.** The script length must strictly fall within this range.
+   * `script_chars_budget`: **Key constraint.** The script length must strictly fall within this range (for English it is given in words).
    * `clips`: The specific visual descriptions included in this group.
 
 # Style Configuration

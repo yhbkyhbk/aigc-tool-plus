@@ -273,6 +273,19 @@ class GenerateScriptInput(BaseModel):
         default={},
         description="If user has specific character-level editing requirements for script/title, pass the edited custom script and title through this parameter. Format should be based on the original script generation output format but with the subtitle_units field removed. In this case, mode must use `auto`, other modes are prohibited"
     )
+    product_facts: List[str] = Field(
+        default_factory=list,
+        description=(
+            "Product facts the user provided, one per item, written in the narration language "
+            "(e.g. ['50 ml jar', '3 ceramides and 3.5% niacinamide']). Pass them whenever the user lists "
+            "product facts: the script then states every fact and makes no other product claims."
+        ),
+    )
+    target_duration_ms: int | None = Field(
+        default=None,
+        gt=0,
+        description="Requested final video duration in milliseconds, e.g. 20000. Sizes the narration to fit.",
+    )
 
 class GenerateScriptOutput(BaseModel):
     group_scripts: List[GroupScript]
@@ -485,23 +498,23 @@ class RenderVideoInput(BaseInput):
     # font parameters
     font_color: Annotated[Tuple[int, int, int, int], Field(
         default=(255, 255, 255, 255), 
-        description="Font color, RGBA format (R, G, B, A), values range 0-255")
+        description="Caption text color, RGBA (R, G, B, A), 0-255. Default: white with a black outline. Leave unset unless the user explicitly asks to change it.")
     ]
     font_size: Annotated[int, Field(
         default=40,
-        description="Font size in pixels. Recommended range: 28–120."
+        description="Caption font size in pixels. Recommended range: 28–120. Leave unset unless the user explicitly asks to change it."
     )]
     margin_bottom: Annotated[int, Field(
         default=270,
-        description="Bottom margin for subtitles in pixels. Defaults to 80; valid range: 40–1040."
+        description="Bottom margin for subtitles in pixels; valid range: 40–1040. Leave unset unless the user explicitly asks to change it."
     )]
     stroke_width: Annotated[int, Field(
         default=2,
-        description="Text stroke width (px), typically 0–8"
+        description="Caption outline width (px), typically 0–8. Leave unset unless the user explicitly asks to change it."
     )]
     stroke_color: Annotated[Tuple[int, int, int, int], Field(
         default=(0, 0, 0, 255), 
-        description="Text stroke color in RGBA format",
+        description="Caption outline color in RGBA format. Leave unset unless the user explicitly asks to change it.",
     )]
 
     # audio
@@ -511,11 +524,11 @@ class RenderVideoInput(BaseInput):
     )]
     tts_volume_scale: Annotated[float, Field(
         default=2.0,
-        description="TTS volume multiplier, range 0.0–3.0 (1.0 = default volume)"
+        description="TTS volume multiplier, range 0.0–3.0. Leave unset unless the user explicitly asks to change it."
     )]
     include_video_audio: Annotated[bool, Field(
         default=False,
-        description="Whether to include the original video audio track"
+        description="Whether to include the original video audio track. Leave unset unless the user explicitly asks to change it."
     )]
     video_volume_scale: Annotated[float, Field(
         default=1.0,

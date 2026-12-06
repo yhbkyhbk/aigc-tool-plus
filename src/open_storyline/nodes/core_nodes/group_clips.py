@@ -195,13 +195,20 @@ def _build_clip_lookup(clip_captions: list[dict[str, Any]]) -> dict[str, dict[st
 
 def _make_single_group_fallback(
     selected_clips: list[str],
+    clips_per_group: int = 2,
 ) -> list[dict[str, Any]]:
+    # Consecutive pairs of shots, so each narration segment (and its shot changes) covers a couple of
+    # shots, matching what content-based grouping usually produces. Short clip lists stay one group.
+    chunks = [selected_clips[i:i + clips_per_group] for i in range(0, len(selected_clips), clips_per_group)]
+    if len(chunks) > 1 and len(chunks[-1]) == 1:
+        chunks[-2].extend(chunks.pop())
     return [
         {
-            "group_id": "group_0001",
-            "summary": "Aggregate all selected shots in original order for subsequent script and voiceover generation.",
-            "clip_ids": selected_clips,
+            "group_id": f"group_{index:04d}",
+            "summary": "Consecutive shots in original order for subsequent script and voiceover generation.",
+            "clip_ids": chunk,
         }
+        for index, chunk in enumerate(chunks or [[]], start=1)
     ]
 
 def _build_clips_block(clip_captions: list[dict[str, Any]]) -> list[dict[str, Any]]:

@@ -83,19 +83,37 @@ class GenerateScriptNode(BaseNode):
         if not user_request or user_request == "":
             user_request = "No requirements"
 
+        product_facts = [str(f).strip() for f in (inputs.get("product_facts") or []) if str(f).strip()]
+        group_durations = {
+            g.get("group_id", ""): sum(float(duration_lookup.get(cid, 0.0)) for cid in (g.get("clip_ids") or []))
+            for g in groups or []
+        }
+        total_duration = sum(group_durations.values())
+        target_ms = inputs.get("target_duration_ms")
+        # Size the narration to the requested length when there is one, otherwise to the footage.
+        duration_scale = (target_ms / 1000.0 / total_duration) if target_ms and total_duration > 0 else 1.0
+        budgets = {
+            gid: _estimate_script_budget(duration * duration_scale, node_state.lang)
+            for gid, duration in group_durations.items()
+        }
+        product_block = _product_facts_block(product_facts, is_chinese)
+
         group_text_map: dict[str, str] = {}
         script_title = ""
         missing_ids = group_ids
-        max_attempts = 2
+        feedback: list[str] = []
+        max_attempts = 3
         for attempt in range(1, max_attempts + 1):
             missing_set = set(missing_ids)
             remaining_groups = [g for g in groups if g.get("group_id") in missing_set]
-            groups_block = _build_groups_block_for_script(remaining_groups, duration_lookup, caption_lookup)
+            groups_block = _build_groups_block_for_script(remaining_groups, duration_lookup, caption_lookup, budgets)
             user_prompt = get_prompt(
                 "generate_script.user", lang=node_state.lang, user_request=user_request,
                 overall=overall, groups=groups_block,
-            )
-            if attempt > 1:
+            ) + product_block
+            if feedback:
+                user_prompt += "\n\n" + ("上一版文案需要修改：" if is_chinese else "Revise the previous script:") + "\n- " + "\n- ".join(feedback)
+            elif attempt > 1:
                 retry_instruction = (
                     "前一次响应未包含以下分组的可用文案。只输出一个 JSON 对象，"
                     "在 group_scripts 中逐一填写这些原始 group_id 及非空 raw_text："
@@ -121,8 +139,15 @@ class GenerateScriptNode(BaseNode):
             group_text_map.update(texts)
             script_title = script_title or title
             missing_ids = [gid for gid in missing_ids if gid not in texts]
-            if not missing_ids:
+            if missing_ids:
+                feedback = []
+                continue
+            feedback = _script_feedback(group_ids, group_text_map, budgets, product_facts, is_chinese)
+            if not feedback:
                 break
+            node_state.node_summary.info_for_llm(f"Script check {attempt}/{max_attempts}: " + " ".join(feedback))
+            if attempt < max_attempts:
+                missing_ids = group_ids  # rewrite every group so facts can move between groups
 
         if missing_ids:
             missing = ", ".join(missing_ids)
@@ -132,6 +157,11 @@ class GenerateScriptNode(BaseNode):
                 f"No usable script text for {missing} after {max_attempts} attempts."
             )
             raise ValueError(message)
+        if feedback:
+            node_state.node_summary.add_warning("Script still has issues after retries: " + " ".join(feedback))
+            node_state.node_summary.info_for_user(
+                ("文案仍有问题：" if is_chinese else "The script still has issues: ") + " ".join(feedback)
+            )
 
         group_scripts: list[dict[str, Any]] = []
         subtitle_index = 1
@@ -141,18 +171,7 @@ class GenerateScriptNode(BaseNode):
             if not gid:
                 continue
 
-            duration_sec = 0.0
-            for cid in (g.get("clip_ids") or []):
-                duration_sec += float(duration_lookup.get(cid, 0.0))
-            budget = _estimate_script_budget(duration_sec)
-
             raw_text = group_text_map[gid]
-            
-            max_chars = budget.get("max_chars", 60)
-            if len(raw_text.split()) > int(max_chars * 2.0):
-                raw_text = raw_text[:max_chars].rstrip()
-                node_state.node_summary.info_for_user("The generated script was too long and has been truncated.")
-
             units, subtitle_index = _make_subtitle_units(
                 raw_text=raw_text,
                 subtitle_start_index=subtitle_index,
@@ -235,32 +254,109 @@ def _build_caption_lookup(clip_captions: list[dict[str, Any]]) -> dict[str, dict
             out[cid] = item
     return out
 
-def _estimate_script_budget(duration_sec: float) -> dict[str, Any]:
+def _estimate_script_budget(duration_sec: float, lang: str = "zh") -> dict[str, Any]:
     """
-    Estimate word/character count budget based on total duration
+    Estimate the narration length that fits a duration: Chinese in characters, English in words.
     """
-    if duration_sec is None:
-        duration_sec = 0.0
-    duration_sec = max(0.0, float(duration_sec))
+    duration_sec = max(0.0, float(duration_sec or 0.0))
+    if lang == "zh":
+        low, high, unit, floor = 3.5, 4.5, "chars", 8
+    else:
+        low, high, unit, floor = 1.8, 2.3, "words", 4  # Qwen3-TTS English runs ~2.1 words/s
+    min_len = max(int(round(duration_sec * low)), floor)
+    max_len = max(int(round(duration_sec * high)), min_len + (6 if unit == "chars" else 2))
+    return {"duration_sec": duration_sec, "min_chars": min_len, "max_chars": max_len, "unit": unit}
 
-    min_chars = int(round(duration_sec * 3))
-    max_chars = int(round(duration_sec * 5))
 
-    # 防止极短组变成 0
-    min_chars = max(min_chars, 8)
-    max_chars = max(max_chars, min_chars + 6)
+_CJK_RE = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
+_NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)*")
+_NUMBER_WORDS = {
+    1: ("one", "一"), 2: ("two", "两", "二"), 3: ("three", "三"), 4: ("four", "四"), 5: ("five", "五"),
+    6: ("six", "六"), 7: ("seven", "七"), 8: ("eight", "八"), 9: ("nine", "九"), 10: ("ten", "十"),
+    12: ("twelve", "十二"), 24: ("twenty-four", "twenty four", "二十四"),
+}
 
-    return {
-        "duration_sec": duration_sec,
-        "min_chars": min_chars,
-        "max_chars": max_chars,
-    }
+
+def _script_length(text: str, unit: str) -> int:
+    if unit == "chars":
+        return len(_CJK_RE.findall(text)) + len(re.findall(r"[A-Za-z]+|\d+(?:\.\d+)?", text))
+    return len(re.findall(r"[A-Za-z0-9]+(?:[.'’-][A-Za-z0-9]+)*%?", text))
+
+
+def _number_mentioned(number: str, text: str) -> bool:
+    plain = number.replace(",", "")
+    if re.search(rf"(?<![\d.]){re.escape(plain)}(?![\d]|\.\d)", text.replace(",", "")):
+        return True
+    if "." not in plain and int(plain) in _NUMBER_WORDS:
+        lowered = text.lower()
+        return any(word in lowered for word in _NUMBER_WORDS[int(plain)])
+    return False
+
+
+def _product_facts_block(product_facts: list[str], is_chinese: bool) -> str:
+    if not product_facts:
+        return ""
+    facts = "\n".join(f"- {fact}" for fact in product_facts)
+    if is_chinese:
+        return (
+            "\n\n【产品视频要求，优先于上面的风格设定】\n"
+            "这是产品介绍视频：用客观的第三人称讲解，不要用“我”，不要写使用感受或体验故事。\n"
+            "只能使用下面的产品信息，每一条都必须在文案中出现（可分布在不同分组）。"
+            "不要添加任何其他功效、效果、成分、评价或承诺。\n"
+            "镜头描述只用于决定每组讲哪条信息，不要逐字描写画面里的形状、颜色或动画。\n"
+            "每组写完整通顺的句子，数字保留原样（如 3.5%、50毫升）。\n"
+            f"产品信息：\n{facts}"
+        )
+    return (
+        "\n\n[Product video rules — these override the style settings above]\n"
+        "This is a product video: use a neutral third-person presenter voice. Do not write in the first "
+        "person or describe personal experiences.\n"
+        "Use only the product facts below. Every fact must appear at least once (spread them across groups). "
+        "Do not add any other claims, results, ingredients, reviews or promises.\n"
+        "Use the clip descriptions only to decide which fact fits which group; do not narrate shapes, "
+        "colours or animation literally.\n"
+        "Write complete, natural sentences, not one- or two-word fragments. Keep numbers as given "
+        "(e.g. 3.5%, 50 ml).\n"
+        f"Product facts:\n{facts}"
+    )
+
+
+def _script_feedback(
+    group_ids: list[str],
+    group_text_map: dict[str, str],
+    budgets: dict[str, dict[str, Any]],
+    product_facts: list[str],
+    is_chinese: bool,
+) -> list[str]:
+    """Return concrete revision requests, or an empty list when the script passes."""
+    feedback: list[str] = []
+    full_text = " ".join(group_text_map.get(gid, "") for gid in group_ids)
+    for fact in product_facts:
+        numbers = _NUMBER_RE.findall(fact)
+        if numbers and not all(_number_mentioned(n, full_text) for n in numbers):
+            feedback.append(f"缺少产品信息：{fact}" if is_chinese else f"Missing product fact: {fact}")
+    for gid in group_ids:
+        budget = budgets.get(gid) or {}
+        unit = budget.get("unit", "chars")
+        length = _script_length(group_text_map.get(gid, ""), unit)
+        if length > budget.get("max_chars", 10**9) * 1.25:
+            feedback.append(
+                f"{gid} 太长（{length} 字），请缩短到 {budget['min_chars']}~{budget['max_chars']} 字"
+                if is_chinese else
+                f"{gid} is too long ({length} {unit}); shorten it to {budget['min_chars']}~{budget['max_chars']} {unit}"
+            )
+        if unit == "words" and product_facts:
+            fragments = [p for p in _split_by_comma(group_text_map.get(gid, "")) if len(p.split()) <= 2]
+            if len(fragments) > 1:
+                feedback.append(f"{gid} uses fragments ({', '.join(fragments[:3])}); write complete sentences")
+    return feedback
 
 
 def _build_groups_block_for_script(
     groups: list[dict[str, Any]],
     duration_lookup: dict[str, float],
     caption_lookup: dict[str, dict[str, Any]],
+    budgets: dict[str, dict[str, Any]] | None = None,
     *,
     max_caption_len: int = 120,
 ) -> str:
@@ -283,14 +379,15 @@ def _build_groups_block_for_script(
         duration_sec = 0.0
         for cid in clip_ids:
             duration_sec += float(duration_lookup.get(cid, 0.0))
-        budget = _estimate_script_budget(duration_sec)
+        budget = (budgets or {}).get(gid) or _estimate_script_budget(duration_sec)
+        unit = " words" if budget.get("unit") == "words" else ""
 
         lines: list[str] = []
         lines.append(f"[group_id={gid}]")
         if group_summary:
             lines.append(f"summary: {group_summary}")
         lines.append(f"duration_sec: {budget['duration_sec']:.2f}")
-        lines.append(f"script_chars_budget: {budget['min_chars']}~{budget['max_chars']}")
+        lines.append(f"script_chars_budget: {budget['min_chars']}~{budget['max_chars']}{unit}")
 
         lines.append("clips:")
         for cid in clip_ids:
@@ -357,12 +454,14 @@ def _extract_group_text_map(obj: Any, group_ids: list[str]) -> dict[str, str]:
     raise ValueError("Unable to recognize LLM output structure")
 
 
-_SPLIT_RE = re.compile(r"[，,。.！!?？]+")
+# Chinese punctuation always ends a caption. ASCII punctuation only does when followed by
+# whitespace or the end, so "3.5 ml", "1,000" and "v2.0" stay in one caption.
+_SPLIT_RE = re.compile(r"[，。！？]+|[,.!?]+(?=\s|$)")
 
 
 def _split_by_comma(raw_text: str) -> list[str]:
     """
-    Comma splitting: Supports Chinese/English commas and Chinese period. Remove empty segments.
+    Split narration into caption units at Chinese/English commas and sentence ends. Remove empty segments.
     """
     if not isinstance(raw_text, str):
         return []

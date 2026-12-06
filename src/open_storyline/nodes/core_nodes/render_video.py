@@ -6,6 +6,7 @@ import asyncio
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import json
+import re
 
 import numpy as np
 from open_storyline.utils.logging import MCPMoviePyLogger
@@ -45,6 +46,22 @@ from open_storyline.nodes.core_nodes.base_node import BaseNode, NodeMeta
 from open_storyline.nodes.node_state import NodeState
 from open_storyline.nodes.node_schema import RenderVideoInput
 from open_storyline.utils.util import get_video_rotation
+
+# Caption wrapping tokens: whitespace, one CJK character, or a run of other text (a Latin word).
+_CJK_CHARS = "　-〿぀-ヿ㐀-鿿가-힯豈-﫿＀-￯"
+_WRAP_TOKEN_RE = re.compile(rf"\s+|[{_CJK_CHARS}]|[^\s{_CJK_CHARS}]+")
+
+
+def _luminance(color) -> float:
+    r, g, b = color[:3]
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _contrasting_stroke(font_color, stroke_color):
+    """Keep captions readable: if the outline is about as light/dark as the text, use the opposite."""
+    if abs(_luminance(font_color) - _luminance(stroke_color)) >= 96:
+        return stroke_color
+    return (0, 0, 0, 255) if _luminance(font_color) > 127 else (255, 255, 255, 255)
 
 # =============================================================================
 # Constants
@@ -440,6 +457,8 @@ class PillowSubtitleRenderer:
         margin_bottom: int = kwargs.get('margin_bottom') or SUBTITLE_MARGIN_BOTTOM_AT_BASE
         stroke_width: int = kwargs.get('stroke_width') or SUBTITLE_STROKE_WIDTH_AT_BASE
         stroke_color: Tuple = kwargs.get('stroke_color') or SUBTITLE_STROKE_COLOR
+        font_color = tuple(font_color or SUBTITLE_FONT_COLOR)
+        stroke_color = _contrasting_stroke(font_color, tuple(stroke_color))
         font_size = clamp_int(font_size * scale, SUBTITLE_FONT_SIZE_MIN, SUBTITLE_FONT_SIZE_MAX)
         margin_bottom = clamp_int(
             margin_bottom * scale, SUBTITLE_MARGIN_BOTTOM_MIN, SUBTITLE_MARGIN_BOTTOM_MAX
@@ -553,14 +572,30 @@ class PillowSubtitleRenderer:
                 lines.append("")
                 continue
 
+            def fits(s: str) -> bool:
+                return draw.textlength(s, font=font) <= max_width_px
+
+            # Break between words for Latin text and between characters for CJK text.
+            # A single word wider than the line is split by character as a last resort.
             current = ""
-            for ch in paragraph:
-                candidate = current + ch
-                if draw.textlength(candidate, font=font) <= max_width_px or not current:
+            space = False
+            for token in _WRAP_TOKEN_RE.findall(paragraph):
+                if token.isspace():
+                    space = bool(current)
+                    continue
+                candidate = current + (" " if space else "") + token
+                space = False
+                if not current or fits(candidate):
                     current = candidate
                 else:
                     lines.append(current)
-                    current = ch
+                    current = token
+                while len(current) > 1 and not fits(current):
+                    cut = 1
+                    while cut < len(current) and fits(current[:cut + 1]):
+                        cut += 1
+                    lines.append(current[:cut])
+                    current = current[cut:]
             if current:
                 lines.append(current)
 

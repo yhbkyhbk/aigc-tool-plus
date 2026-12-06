@@ -383,6 +383,28 @@ class TimelinePlanner:
             subtitle_duration_ms = subtitle_end_ms - subtitle_start_ms
 
             unit_texts: List[str] = [str(u.get("text") or "") for u in subtitle_units]
+
+            # Captions follow the measured speech when generate_voiceover timed each unit to its audio.
+            unit_timings = ((state.get("voiceover") or {}).get("unit_timings") or []) if voiceover_timeline else []
+            if len(unit_timings) == len(subtitle_units):
+                voice_start_ms = int(voiceover_timeline["start"])
+                for unit, text, (start, end) in zip(subtitle_units, unit_texts, unit_timings):
+                    if int(end) <= int(start):
+                        continue
+                    subtitle_segments.append(
+                        {
+                            "group_id": group_id,
+                            "unit_id": unit.get("unit_id"),
+                            "index_in_group": unit.get("index_in_group"),
+                            "text": text,
+                            "timeline_window": {
+                                "start": voice_start_ms + int(start),
+                                "end": voice_start_ms + int(end),
+                            },
+                        }
+                    )
+                continue
+
             unit_weights: List[int] = [max(MIN_SUBTITLE_WEIGHT, len(text.strip())) for text in unit_texts]
             total_weight = sum(unit_weights)
 
