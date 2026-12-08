@@ -10,7 +10,7 @@ from PIL import Image
 from moviepy.video.io.VideoFileClip import VideoFileClip
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 
-from mcp.types import CreateMessageRequestParams, CreateMessageResult, TextContent
+from mcp.types import INTERNAL_ERROR, CreateMessageRequestParams, CreateMessageResult, ErrorData, TextContent
 
 
 # -----------------------------
@@ -323,7 +323,7 @@ def make_sampling_callback(
     - Selects llm/vlm based on presence of media input
     """
 
-    async def sampling_callback(context, params: CreateMessageRequestParams) -> CreateMessageResult:
+    async def sampling_callback(context, params: CreateMessageRequestParams) -> CreateMessageResult | ErrorData:
         try:
             # 1. System prompt
             system_prompt = getattr(params, "systemPrompt", None) or ""
@@ -339,7 +339,8 @@ def make_sampling_callback(
             media_inputs = list(metadata.get("media", []) or [])
             top_p: float = float(metadata.get("top_p", 0.9))
 
-            temperature: float = float(getattr(params, "temperature", None) or 0.6)
+            requested_temperature = params.temperature
+            temperature = float(requested_temperature) if requested_temperature is not None else 0.6
             max_tokens: int = int(getattr(params, "maxTokens", 4096) or 4096)
 
             # 4. Route to appropriate model
@@ -393,12 +394,20 @@ def make_sampling_callback(
                     lc_messages.append(HumanMessage(content=text))
 
             # 7. Invoke selected model
-            bound = model
             model_name = getattr(model, "model", None) or getattr(model, "model_name", None) or "unknown"
+            base_url = getattr(model, "openai_api_base", None) or ""
+            host = urlparse(str(base_url)).hostname or ""
+            request_options = {}
+            if (
+                model_name == "qwen3.8-flash"
+                and (host in {"dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com"} or host.endswith(".maas.aliyuncs.com"))
+            ):
+                # Editing nodes need the answer within a fixed output budget.
+                request_options["extra_body"] = {**(getattr(model, "extra_body", None) or {}), "enable_thinking": False}
             try:
-                bound = bound.bind(temperature=temperature, max_tokens=max_tokens, top_p=top_p)
+                bound = model.bind(temperature=temperature, max_tokens=max_tokens, top_p=top_p, **request_options)
             except Exception:
-                bound = bound.bind(temperature=temperature, max_tokens=max_tokens)
+                bound = model.bind(temperature=temperature, max_tokens=max_tokens, **request_options)
 
             try:
                 if hasattr(bound, "ainvoke"):
@@ -407,26 +416,25 @@ def make_sampling_callback(
                     resp = await asyncio.to_thread(bound.invoke, lc_messages)
             except TypeError:
                 # Edge case: some wrappers don't accept max_tokens/top_p
-                bound2 = model.bind(temperature=temperature)
+                bound2 = model.bind(temperature=temperature, **request_options)
                 if hasattr(bound2, "ainvoke"):
                     resp = await bound2.ainvoke(lc_messages)
                 else:
                     resp = await asyncio.to_thread(bound2.invoke, lc_messages)
 
             text_out = _extract_text_from_lc_response(resp)
+            finish_reason = (getattr(resp, "response_metadata", None) or {}).get("finish_reason")
             
             return CreateMessageResult(
                 content=TextContent(type="text", text=text_out),
                 model=str(model_name),
                 role="assistant",
-                stopReason="endTurn",
+                stopReason="maxTokens" if finish_reason == "length" else "endTurn",
             )
         except Exception as e:
-            return CreateMessageResult(
-                content=TextContent(type="text", text=f"{type(e)}: {e}"),
-                model=str(model_name),
-                role="assistant",
-                stopReason="error",
+            return ErrorData(
+                code=INTERNAL_ERROR,
+                message=f"Model sampling failed ({type(e).__name__}). Check the model configuration or retry.",
             )
 
     return sampling_callback

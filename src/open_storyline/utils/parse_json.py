@@ -167,19 +167,16 @@ def parse_json_list(text: str) -> List[Any]:
 
     last_err: Optional[Exception] = None
 
+    decoder = json.JSONDecoder()
     for space in search_spaces:
-        stripped = space.lstrip().lstrip("\ufeff")  # 顺便去 BOM
-        if not stripped.startswith("["):
-            continue
-
-        cleaned = _strip_trailing_commas(stripped).strip()
-        try:
-            obj = json.loads(cleaned)
-            if isinstance(obj, list):
-                return obj
-        except Exception as e:
-            last_err = e
-            continue
+        cleaned = _strip_trailing_commas(space)
+        for match in re.finditer(r"\[", cleaned):
+            try:
+                obj, _ = decoder.raw_decode(cleaned, match.start())
+            except json.JSONDecodeError as exc:
+                last_err = exc
+                continue
+            return obj
 
     raise ValueError("No valid JSON array (list) found in input") from last_err
 

@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 import requests
 
+from open_storyline.config import read_model_api_key_env
 from open_storyline.nodes.core_nodes.base_node import BaseNode, NodeMeta
 from open_storyline.nodes.node_schema import GenerateVoiceoverInput
 from open_storyline.nodes.node_state import NodeState
@@ -43,10 +44,12 @@ class GenerateVoiceoverNode(BaseNode):
         "minimax": "_tts_minimax_sync",
         "302": "_tts_302_sync",
         "openai": "_tts_openai_sync",
+        "dashscope": "_tts_dashscope_sync",
         "bytedance_v3": "_tts_bytedance_v3_sync",
     }
 
     _DEFAULT_PROVIDER = "minimax"
+    _DASHSCOPE_QWEN_AUDIO_MODEL = "qwen-audio-3.1-tts-flash"
 
     MILLISECONDS_PER_SECOND = 1000.0
     _SAFE_MARGIN = 10
@@ -70,7 +73,7 @@ class GenerateVoiceoverNode(BaseNode):
 
         configured_by_url = provider_name == "auto"
         if configured_by_url:
-            provider_name, speech_url = self._resolve_speech_url(inputs["base_url"])
+            provider_name, speech_url = self._resolve_speech_url(inputs["base_url"], inputs["model_name"])
 
         handler = self._get_provider_handler(provider_name)
         node_state.node_summary.info_for_user(f"TTS 服务：{provider_name}")
@@ -142,7 +145,7 @@ class GenerateVoiceoverNode(BaseNode):
             voiceover_id = f"voiceover_{i:04d}"
             wav_path = output_dir / f"{voiceover_id}_{ts_ms}.wav"
 
-            await asyncio.to_thread(
+            used_local_key = await asyncio.to_thread(
                 handler,
                 text=raw_text,
                 wav_path=wav_path,
@@ -150,6 +153,8 @@ class GenerateVoiceoverNode(BaseNode):
                 tts_params=tts_params,
                 provider_cfg=provider_cfg,
             )
+            if used_local_key:
+                node_state.node_summary.info_for_user("TTS 配音栏的密钥鉴权失败，已使用本机配置的百炼密钥。")
 
             duration = self._wav_duration_ms(wav_path)
             item = {
@@ -183,10 +188,15 @@ class GenerateVoiceoverNode(BaseNode):
     # Provider dispatch / config helpers
     # ---------------------------------------------------------------------
 
-    @staticmethod
-    def _resolve_speech_url(base_url: str) -> tuple[str, str]:
+    @classmethod
+    def _resolve_speech_url(cls, base_url: str, model_name: str = "") -> tuple[str, str]:
         url = base_url.rstrip("/")
         parts = urlsplit(url)
+        host = parts.hostname or ""
+        if host in {"dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com"} or host.endswith(".maas.aliyuncs.com"):
+            if model_name == cls._DASHSCOPE_QWEN_AUDIO_MODEL:
+                return "dashscope", f"https://{host}/api/v1/services/audio/tts/SpeechSynthesizer"
+            return "dashscope", f"https://{host}/api/v1/services/aigc/multimodal-generation/generation"
         if parts.path.endswith("/302/audio/speech"):
             return "302", url
         if parts.path.endswith("/audio/speech"):
@@ -207,7 +217,7 @@ class GenerateVoiceoverNode(BaseNode):
         speech_base = url if parts.path else url + "/v1"
         return "openai", speech_base + "/audio/speech"
 
-    def _get_provider_handler(self, provider_name: str) -> Callable[..., None]:
+    def _get_provider_handler(self, provider_name: str) -> Callable[..., bool | None]:
         if provider_name is None or provider_name == "":
             provider_name = self._DEFAULT_PROVIDER
         method_name = self._PROVIDER_HANDLERS.get(provider_name)
@@ -725,6 +735,77 @@ class GenerateVoiceoverNode(BaseNode):
         )
         response.raise_for_status()
         wav_path.write_bytes(response.content)
+
+    def _tts_dashscope_sync(
+        self,
+        *,
+        text: str,
+        wav_path: Path,
+        secrets: Dict[str, Any],
+        tts_params: Dict[str, Any],
+        provider_cfg: Dict[str, Any],
+    ) -> bool:
+        model = tts_params["model"]
+        if model == self._DASHSCOPE_QWEN_AUDIO_MODEL:
+            speech_input = {"text": text, "voice": "longanhuan_v3.1", "format": "wav", "sample_rate": 24000}
+        elif model.startswith("qwen3-tts-flash") and "realtime" not in model:
+            speech_input = {"text": text, "voice": "Cherry"}
+        else:
+            raise ValueError("百炼配音请填写 qwen-audio-3.1-tts-flash 或非实时模型 qwen3-tts-flash。")
+
+        endpoint = secrets["base_url"]
+        payload = {"model": model, "input": speech_input}
+
+        def synthesize(key: str) -> requests.Response:
+            return requests.post(
+                endpoint,
+                headers={"Authorization": f"Bearer {key}"},
+                json=payload,
+                timeout=60,
+                allow_redirects=False,
+            )
+
+        response = synthesize(secrets["api_key"])
+        used_local_key = False
+        if response.status_code == 401:
+            # Use the installation's opt-in Beijing credential only on the same shared pay-as-you-go host.
+            llm = self.server_cfg.llm
+            if (
+                urlsplit(endpoint).hostname == urlsplit(llm.base_url).hostname == "dashscope.aliyuncs.com"
+                and llm.api_key_env == "DASHSCOPE_API_KEY"
+            ):
+                local_key = read_model_api_key_env(llm)
+                if local_key and local_key != secrets["api_key"]:
+                    response = synthesize(local_key)
+                    if response.status_code == 200:
+                        secrets["api_key"] = local_key
+                        used_local_key = True
+
+        if response.status_code == 401:
+            raise RuntimeError("百炼配音鉴权失败（HTTP 401）。请在「模型与服务 → TTS 配音」填入此接口区域的百炼 API 密钥。")
+        if response.status_code != 200:
+            raise RuntimeError(f"百炼语音合成失败（HTTP {response.status_code}）。请核对 TTS 模型、密钥和所属区域。")
+
+        try:
+            audio_url = response.json()["output"]["audio"]["url"]
+            audio_location = urlsplit(audio_url)
+        except (KeyError, TypeError, ValueError):
+            raise RuntimeError("百炼语音合成未返回可用的音频地址。") from None
+        if (
+            audio_location.scheme not in {"http", "https"}
+            or not (audio_location.hostname or "").endswith(".aliyuncs.com")
+            or audio_location.username is not None
+        ):
+            raise RuntimeError("百炼语音合成未返回可用的音频地址。")
+
+        # DashScope can return an HTTP OSS link. Download it over HTTPS without the API key.
+        audio = requests.get(audio_location._replace(scheme="https").geturl(), timeout=60, allow_redirects=False)
+        if audio.status_code != 200:
+            raise RuntimeError(f"下载百炼配音失败（HTTP {audio.status_code}）。")
+        if audio.content[:4] != b"RIFF" or audio.content[8:12] != b"WAVE":
+            raise RuntimeError("百炼配音未返回有效的 WAV 音频。")
+        wav_path.write_bytes(audio.content)
+        return used_local_key
 
     def _tts_bytedance_v3_sync(
         self,

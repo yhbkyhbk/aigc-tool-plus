@@ -75,6 +75,7 @@ const __OS_I18N = {
     // toast
     "toast.interrupt_failed": "打断失败：{msg}",
     "toast.pending_limit": "待发送素材已达上限（{max} 个），请先发送/删除后再上传。",
+    "toast.media_limit": "项目素材已达上限（{max} 个）。",
     "toast.pending_limit_partial": "最多还能上传 {remain} 个素材（上限 {max}）。将只上传前 {remain} 个。",
     "toast.uploading": "正在上传素材中… {pct}%{extra}",
     "toast.uploading_file": "正在上传素材（{i}/{n}）：{name}… {pct}%{extra}",
@@ -204,6 +205,7 @@ const __OS_I18N = {
     "common.retry_after_suffix": " (try again in {seconds}s)",
     "toast.interrupt_failed": "Could not stop the response: {msg}",
     "toast.pending_limit": "You can attach up to {max} files. Send or remove some before adding more.",
+    "toast.media_limit": "This project has reached its limit of {max} media files.",
     "toast.pending_limit_partial": "Only the first {remain} files will upload. The limit is {max}.",
     "toast.uploading": "Uploading media… {pct}%{extra}",
     "toast.uploading_file": "Uploading {i} of {n}: {name}… {pct}%{extra}",
@@ -2163,6 +2165,7 @@ class App {
     this.sessionHistory = [];
     this.pendingMedia = [];
     this.projectAttachments = new Map();
+    this.projectSelection = 0;
     this.projectResults = new Map();
     this.workspaceTabs = [...document.querySelectorAll("[data-workspace-tab]")];
     this.settingsMenuButton = $("#settingsMenuButton");
@@ -2564,9 +2567,14 @@ class App {
     if (replayHistory) this._replaySnapshotHistory(snapshot);
     this.projectAttachments.clear();
     this.projectResults.clear();
+    const projectMedia = snapshot.project_media;
+    if (Array.isArray(projectMedia)) {
+      const pendingIds = new Set((snapshot.pending_media || []).map(item => item.id));
+      this.trackProjectAttachments(projectMedia.filter(item => !pendingIds.has(item.id)));
+    }
     let draft = null;
     for (const item of this._snapshotHistory(snapshot)) {
-      if (item?.role === "user") this.trackProjectAttachments(item.attachments);
+      if (!Array.isArray(projectMedia) && item?.role === "user") this.trackProjectAttachments(item.attachments);
       if (item?.role === "tool" && ["success", "complete"].includes(item.state)) {
         this.trackProjectResult(item);
         if (item.summary?.subtitle_draft) draft = item.summary.subtitle_draft;
@@ -3114,6 +3122,7 @@ class App {
   }
 
   async selectProject(id) {
+    const selection = ++this.projectSelection;
     if (id === this.sessionId || this.createDialogBtn.disabled) return;
     if (this._isSwitchBlocked()) {
       this._showBlockedProjectSwitchToast();
@@ -3122,7 +3131,7 @@ class App {
 
     try {
       const snapshot = await this.api.getSession(id);
-      if (!this._getSessionHistoryItem(id) || this.createDialogBtn.disabled
+      if (selection !== this.projectSelection || !this._getSessionHistoryItem(id) || this.createDialogBtn.disabled
           || $("#projectNameForm").closest("[data-project-row]")?.dataset.projectRow === id) return;
       if (this._isSwitchBlocked()) {
         this._showBlockedProjectSwitchToast();
@@ -3130,6 +3139,7 @@ class App {
       }
       await this.useSession(id, snapshot);
     } catch (err) {
+      if (selection !== this.projectSelection) return;
       console.warn("[session] failed to restore session", id, err);
       if (isSessionNotFoundError(err)) {
         this._handleMissingSessionOnClick(id);
@@ -3775,14 +3785,20 @@ class App {
 
     // 会话内 pending 上限
     const maxPending = this.limits.max_pending_media_per_session;
-    const remain = Math.max(0, maxPending - (this.pendingMedia.length || 0));
+    const maxMedia = this.limits.max_media_per_session;
+    const uploaded = new Set([...this.projectAttachments.keys(), ...this.pendingMedia.map(item => item.id)]);
+    const remainingPending = maxPending > 0 ? maxPending - this.pendingMedia.length : Infinity;
+    const remainingTotal = maxMedia > 0 ? maxMedia - uploaded.size : Infinity;
+    const remain = Math.max(0, Math.min(remainingTotal, remainingPending));
+    const limitedByTotal = remainingTotal <= remainingPending;
+    const limit = limitedByTotal ? maxMedia : maxPending;
     if (remain <= 0) {
-      this.ui.showToastI18n("toast.pending_limit", { max: maxPending });
+      this.ui.showToastI18n(limitedByTotal ? "toast.media_limit" : "toast.pending_limit", { max: limit });
       setTimeout(() => this.ui.hideToast(), 1600);
       return;
     }
     if (files.length > remain) {
-      this.ui.showToastI18n("toast.pending_limit_partial", { remain, max: maxPending });
+      this.ui.showToastI18n("toast.pending_limit_partial", { remain, max: limit });
       setTimeout(() => this.ui.hideToast(), 1400);
       files = files.slice(0, remain);
     }
@@ -3889,6 +3905,7 @@ class App {
   }
 
   async useSession(sessionId, snapshot) {
+    this.projectSelection++;
     this._stopRecoveryPoll();
     this.streaming = false;
     this.uploading = false;
@@ -4019,7 +4036,6 @@ class App {
       this.canceling = false;
       this._updateComposerDisabledState();
       this.ui.clearAll();
-      this.projectAttachments.clear();
       this.projectResults.clear();
       this.showSubtitleDraft(null);
       this.renderProjectWorkspace();

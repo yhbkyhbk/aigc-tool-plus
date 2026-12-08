@@ -274,19 +274,15 @@ class TimeLine:
             # calculate text start timestamps
             text_start_timestamps = [tts_start_timestamp + offset for tts_start_timestamp, offset in zip(tts_start_timestamps, text_tts_offset)]
                         
-            # calculate text durations
-            base_text_durations = [b - a for a, b in pairwise(text_start_timestamps + [sum(meterial_durations)])]
             if cfg.text_duration_mode == 'with_tts':
                 text_durations = [tts_duration for tts_duration in tts_durations]
             elif cfg.text_duration_mode == 'with_clip':
-
-                # calculate tts margin
-                long_short_text_duration, long_text_margin_rate, short_text_margin_rate = cfg.long_short_text_duration, cfg.long_text_margin_rate, cfg.short_text_margin_rate
-                long_tts_margin = [min(int(long_text_margin_rate * paragraph_durations[i][0]), abs(paragraph_durations_sum[i] - tts_res[i]['duration'])) for i in range(len(paragraph[:-1]))]
-                short_tts_margin = [min(int(short_text_margin_rate * paragraph_durations[i][0]), abs(paragraph_durations_sum[i] - tts_res[i]['duration'])) for i in range(len(paragraph[:-1]))]
-
-                text_durations = [base_text_duration - offset for base_text_duration, offset in zip(base_text_durations, text_tts_offset)]
-                text_durations = [text_duration - long_tts_margin[i] if paragraph_durations_sum[i] > long_short_text_duration else text_duration - short_tts_margin[i] for i, text_duration in enumerate(text_durations)]
+                group_end_times = (
+                    sum(meterial_durations[:boundary]) for boundary in accumulate(tts_indices_map.values())
+                )
+                text_durations = [
+                    max(1, end - start) for start, end in zip(text_start_timestamps, group_end_times)
+                ]
             else:
                 node_state.node_summary.add_warning(f"[{self.__class__.__name__}] text_duration_mode: {cfg.text_duration_mode} not in [`with_tts`, `with_clip`], return `with_tts` result as default.")
                 text_durations = [tts_duration for tts_duration in tts_durations]
@@ -450,6 +446,10 @@ class PlanTimelineProNode(BaseNode):
             "tts_res": tts_res,
             "texts": texts,
         })
+        if is_speech_rough_cut:
+            # These captions come from ASR, independently of script subtitle metadata.
+            for key in ("text_unit_ids", "text_group_ids", "text_index_in_group"):
+                inputs[key] = []
 
         return {
             'timeline_source_data': inputs,

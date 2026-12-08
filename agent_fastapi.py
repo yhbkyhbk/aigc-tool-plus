@@ -56,6 +56,7 @@ from open_storyline.utils.ai_transition_cancel import (
 from open_storyline.config import load_settings, default_config_path, read_model_api_key_env
 from open_storyline.config import Settings
 from open_storyline import mandarin_edit
+from open_storyline.storage.session_manager import SESSION_STATE_FILENAME
 from open_storyline.nodes.core_nodes.asr_node import LocalASRNode
 from open_storyline.storage.agent_memory import ArtifactStore
 from open_storyline.mcp.hooks.node_interceptors import ToolInterceptor
@@ -67,15 +68,12 @@ INDEX_HTML = os.path.join(WEB_DIR, "index.html")
 NODE_MAP_HTML = os.path.join(WEB_DIR, "node_map/node_map.html")
 NODE_MAP_DIR = os.path.join(WEB_DIR, "node_map")
 
-SERVER_CACHE_DIR = os.path.join(ROOT_DIR, '.storyline' , ".server_cache")
-
 CHUNK_SIZE = 1024 * 1024  # 1MB
 
 # 是否根据session_id隔离用户
 USE_SESSION_SUBDIR = True
 
 CUSTOM_MODEL_KEY = "__custom__"
-SESSION_STATE_FILENAME = "session_state.json"
 SESSION_STATE_MAX_HISTORY = 2000
 SESSION_STATE_MAX_LC_MESSAGES = 4000
 UPLOAD_STATUS_SYSTEM_PREFIX = "【User media upload status】"
@@ -578,8 +576,8 @@ def guess_media_type(path: str) -> str:
 
 def _is_under_dir(path: str, root: str) -> bool:
     try:
-        path = os.path.abspath(path)
-        root = os.path.abspath(root)
+        path = os.path.normcase(os.path.realpath(path))
+        root = os.path.normcase(os.path.realpath(root))
         return os.path.commonpath([path, root]) == root
     except Exception:
         return False
@@ -2056,6 +2054,7 @@ class ChatSession:
             "session_id": self.session_id,
             "developer_mode": self.developer_mode,
             "pending_media": self.public_pending_media(),
+            "project_media": [self.public_media(meta) for meta in self.load_media.values()],
             "history": self.history,
             "turn_running": self.chat_lock.locked(),
             "restore_degraded": bool(getattr(self, "restore_degraded", False)),
@@ -2085,7 +2084,10 @@ class ChatSession:
     def _cleanup_stale_uploads_locked(self, now: Optional[float] = None) -> None:
         now = float(now or time.time())
         ttl = float(RESUMABLE_UPLOAD_TTL_SEC)
-        dead = [uid for uid, u in self.resumable_uploads.items() if (now - u.last_ts) > ttl]
+        dead = [
+            uid for uid, u in self.resumable_uploads.items()
+            if (now - u.last_ts) > ttl and not u.lock.locked() and not u.closed
+        ]
         for uid in dead:
             u = self.resumable_uploads.pop(uid, None)
             if not u:
@@ -2673,6 +2675,8 @@ async def upload_media(session_id: str, request: Request, files: List[UploadFile
 
         # session cap 检查 + 预占位（避免并发竞争）
         async with sess.media_lock:
+            if sess.deleted:
+                raise HTTPException(status_code=404, detail="session not found")
             sess._cleanup_stale_uploads_locked()
             sess._check_media_caps_locked(add=n)
             sess._direct_upload_reservations += n
@@ -2708,10 +2712,13 @@ async def init_resumable_media_upload(session_id: str, request: Request):
     except Exception:
         data = {}
 
-    filename = sanitize_filename((data.get("filename") or data.get("name") or "unnamed"))
-    size = int(data.get("size") or 0)
-    if size <= 0:
+    filename = data.get("filename") or data.get("name") or "unnamed"
+    size = data.get("size")
+    if not isinstance(filename, str):
+        raise HTTPException(status_code=400, detail="invalid filename")
+    if type(size) is not int or size <= 0:
         raise HTTPException(status_code=400, detail="invalid size")
+    filename = sanitize_filename(filename)
 
     # 按素材个数限流：init 视为“新增 1 个素材”
     rej = await _enforce_upload_media_count_limit(request, cost=1.0)
@@ -2722,6 +2729,8 @@ async def init_resumable_media_upload(session_id: str, request: Request):
     sess = await store.get_or_404(session_id)
 
     async with sess.media_lock:
+        if sess.deleted:
+            raise HTTPException(status_code=404, detail="session not found")
         sess._cleanup_stale_uploads_locked()
         sess._check_media_caps_locked(add=1)
 
@@ -2729,7 +2738,7 @@ async def init_resumable_media_upload(session_id: str, request: Request):
 
         upload_id = uuid.uuid4().hex
         chunk_size = int(max(1, UPLOAD_RESUMABLE_CHUNK_BYTES))
-        total_chunks = int(math.ceil(size / float(chunk_size)))
+        total_chunks = (size + chunk_size - 1) // chunk_size
 
         tmp_path = os.path.join(sess.uploads_dir, f"{upload_id}.part")
         os.makedirs(os.path.dirname(tmp_path), exist_ok=True)
@@ -2796,6 +2805,13 @@ async def upload_resumable_media_chunk(
         async with u.lock:
             if u.closed:
                 raise HTTPException(status_code=400, detail="upload already closed")
+            if idx in u.received:
+                u.last_ts = time.time()
+                return JSONResponse({
+                    "ok": True,
+                    "received_chunks": len(u.received),
+                    "total_chunks": u.total_chunks,
+                })
 
             async with await anyio.open_file(u.tmp_path, "r+b") as out:
                 await out.seek(idx * u.chunk_size)
@@ -2849,10 +2865,10 @@ async def complete_resumable_media_upload(session_id: str, upload_id: str):
 
         # 锁住此 upload，防止 chunk 并发写
         async with u.lock:
-            u.closed = True
             if len(u.received) != u.total_chunks:
                 missing = u.total_chunks - len(u.received)
                 raise HTTPException(status_code=400, detail=f"chunks missing: {missing}")
+            u.closed = True
 
         # 从索引移除（释放会话额度）
         async with sess.media_lock:
@@ -2973,10 +2989,7 @@ async def get_media_file(session_id: str, media_id: str):
 
 @api.get("/sessions/{session_id}/preview")
 async def preview_local_file(session_id: str, path: str):
-    """
-    把 summary.preview_urls 里的“服务器本地路径”安全地转成可访问 URL。
-    只允许访问：media_dir / outputs_dir / outputs_dir / bgm_dir / .server_cache 这些根目录下的文件。
-    """
+    """Serve previews for this project and the shared soundtrack library."""
     store: SessionStore = app.state.sessions
     sess = await store.get_or_404(session_id)
 
@@ -2996,12 +3009,13 @@ async def preview_local_file(session_id: str, path: str):
     else:
         ap = os.path.abspath(os.path.join(ROOT_DIR, p))
 
+    cfg = app.state.cfg
+    session_cache = _ai_transition_cancel_cache_root(cfg) / sess.session_id
     allowed_roots = [
-        os.path.abspath(sess.media_dir),
-        os.path.abspath(app.state.cfg.project.outputs_dir),
-        os.path.abspath(app.state.cfg.project.outputs_dir),
-        os.path.abspath(app.state.cfg.project.bgm_dir),
-        os.path.abspath(SERVER_CACHE_DIR),
+        sess.media_dir,
+        Path(cfg.project.outputs_dir) / sess.session_id,
+        cfg.project.bgm_dir,
+        session_cache,
     ]
 
     if not any(_is_under_dir(ap, r) for r in allowed_roots):
@@ -3011,7 +3025,7 @@ async def preview_local_file(session_id: str, path: str):
         raise HTTPException(status_code=404, detail="file not found")
 
     # 对 cache 文件强缓存
-    headers = {"Cache-Control": "public, max-age=31536000, immutable"} if _is_under_dir(ap, SERVER_CACHE_DIR) else None
+    headers = {"Cache-Control": "private, no-cache"}
 
     return FileResponse(
         ap,

@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any, Dict
 from pathlib import Path
 import json
@@ -57,6 +58,7 @@ class SpeechRoughCutNode(BaseNode):
         output_directory = self._prepare_output_directory(node_state, inputs)
         llm = node_state.llm
         rough_cut_jsons, clips = [], []
+        timeline_offset_ms = 0
 
         # Load system prompt for rough cut
         system_prompt = get_prompt("speech_rough_cut.system", lang=node_state.lang)
@@ -67,7 +69,6 @@ class SpeechRoughCutNode(BaseNode):
             fps = asr_info.get('fps', 30)
 
             rough_cut_json = []
-            pre_ctx, nxt_ctx = '', ''
             asr_sentence_info = asr_info.get("asr_sentence_info", [])
 
             for i, sentence in enumerate(asr_sentence_info):
@@ -95,11 +96,17 @@ class SpeechRoughCutNode(BaseNode):
                         model_preferences=None,
                     )
                     parsed_json = parse_json_dict(raw)
-                    print(parsed_json)
-                    rough_cut_json += parsed_json.get('res', [])
+                    excerpts = self._validate_excerpts(parsed_json.get("res"), sentence)
                 except Exception as e:
-                    # fallback to original ASR if LLM fails
-                    node_state.node_summary.add_warning(f"LLM rough cut failed: {e}, raw response: {raw}")
+                    node_state.node_summary.add_warning(
+                        f"LLM rough cut failed for sentence {i + 1}; keeping the original ({type(e).__name__})."
+                    )
+                    excerpts = [{key: sentence[key] for key in ("text", "start", "end")}]
+                if excerpts and rough_cut_json:
+                    previous_end = rough_cut_json[-1]["end"]
+                    if previous_end < asr_sentence_info[i - 1]["end"] or excerpts[0]["start"] > sentence["start"]:
+                        excerpts[0]["cut_before"] = True
+                rough_cut_json.extend(excerpts)
                 
 
             # Group sentences based on gap threshold
@@ -110,8 +117,9 @@ class SpeechRoughCutNode(BaseNode):
 
             # Group sentences into segments and compute cut points
             filtered_segments = []
-            for clip_index, item in enumerate(ranges):
-                segment = cut_video_segment_with_ffmpeg(
+            for clip_index, item in enumerate(ranges, start=len(clips)):
+                segment = await asyncio.to_thread(
+                    cut_video_segment_with_ffmpeg,
                     video_path=video_path,
                     start=item["start"] / 1000,
                     end=item["end"] / 1000,
@@ -122,14 +130,13 @@ class SpeechRoughCutNode(BaseNode):
 
             # Compute deleted ranges and recalibrate ASR timestamps
             deleted_ranges = self.compute_deleted_ranges(filtered_segments)
-            rough_cut_json = self.calibrate_asr_times(rough_cut_json, deleted_ranges)
+            rough_cut_json = self.calibrate_asr_times(rough_cut_json, deleted_ranges, timeline_offset_ms)
             rough_cut_jsons.append(rough_cut_json)
 
 
             # Generate final clip metadata
-            clip_index = 0
             for segment in filtered_segments:
-                clip_id = self._format_clip_id(clip_index)
+                clip_id = self._format_clip_id(len(clips))
                 start_ms = max(0, int(round(segment.start_seconds * MILLISECONDS_PER_SECOND)))
                 end_ms = max(start_ms, int(round(segment.end_seconds * MILLISECONDS_PER_SECOND)))
                 duration_ms = max(0, end_ms - start_ms)
@@ -138,6 +145,7 @@ class SpeechRoughCutNode(BaseNode):
 
                 clips.append({
                     "clip_id": clip_id,
+                    "group_id": asr_info.get("clip_id", ""),
                     "kind": "video",
                     "path": str(segment.path),
                     "fps": fps,
@@ -151,9 +159,31 @@ class SpeechRoughCutNode(BaseNode):
                     },
                 })
                 node_state.node_summary.info_for_user(f"{clip_id} split successfully", preview_urls=[str(segment.path)])
-                clip_index += 1
+                timeline_offset_ms += duration_ms
 
         return {"clips": clips, "rough_cut_jsons": rough_cut_jsons}
+
+    @staticmethod
+    def _validate_excerpts(items, sentence):
+        if not isinstance(items, list):
+            raise ValueError("Expected a list of retained speech excerpts")
+        previous_end = sentence["start"]
+        excerpts = []
+        for index, item in enumerate(items):
+            start, end = item["start"], item["end"]
+            text = item["text"]
+            if (
+                type(start) is not int or type(end) is not int
+                or not previous_end <= start < end <= sentence["end"]
+                or not isinstance(text, str) or not text.strip()
+            ):
+                raise ValueError("Invalid speech excerpt")
+            excerpts.append({
+                "text": text, "start": start, "end": end,
+                "cut_before": index > 0 and start > previous_end,
+            })
+            previous_end = end
+        return excerpts
 
     # --------------------- Sentence Grouping ---------------------
     def group_sentences(self, items, gap_threshold: int = 400):
@@ -166,7 +196,7 @@ class SpeechRoughCutNode(BaseNode):
             cur = items[i]
             nxt = items[i + 1]
             gap = nxt["start"] - cur["end"]
-            if gap > gap_threshold:
+            if gap > gap_threshold or (gap > 0 and nxt.get("cut_before")):
                 segments.append(current)
                 current = [nxt]
             else:
@@ -204,46 +234,26 @@ class SpeechRoughCutNode(BaseNode):
         deleted = []
         prev_end = 0
         for seg in segments:
-            start_ms = int(seg.start_seconds * 1000)
-            end_ms = int(seg.end_seconds * 1000)
+            start_ms = round(seg.start_seconds * MILLISECONDS_PER_SECOND)
+            end_ms = round(seg.end_seconds * MILLISECONDS_PER_SECOND)
             if start_ms > prev_end:
                 deleted.append({"start": prev_end, "end": start_ms})
             prev_end = end_ms
         return deleted
 
-    def calibrate_asr_times(self, rough_cut_json, deleted_ranges):
-        """
-        Adjust ASR timestamps after deleted ranges.
-        New time = original time - total deleted duration before it.
-        """
-        if not deleted_ranges:
-            return rough_cut_json
+    def calibrate_asr_times(self, rough_cut_json, deleted_ranges, offset_ms=0):
+        """Map source timestamps onto the edited timeline."""
+        def remap_time(timestamp):
+            removed = sum(
+                max(0, min(timestamp, item["end"]) - item["start"])
+                for item in deleted_ranges
+            )
+            return offset_ms + timestamp - removed
 
-        # Build prefix sum of deleted durations
-        prefix = []
-        total = 0
-        for r in deleted_ranges:
-            prefix.append((r["start"], r["end"], total))
-            total += r["end"] - r["start"]
-        
-        def remap_time(t):
-            for start, end, deleted_before in prefix:
-                if t < start:
-                    return t - deleted_before
-                if start <= t <= end:
-                    return start - deleted_before  # timestamp falls in deleted segment
-            return t - total  # after the last deleted range: subtract every deletion
-
-        new_json = []
-        for item in rough_cut_json:
-            new_start = remap_time(item["start"])
-            new_end = remap_time(item["end"])
-            if new_start is None or new_end is None:
-                continue
-            item["start"] = int(new_start)
-            item["end"] = int(new_end)
-            new_json.append(item)
-        return new_json
+        return [
+            {"text": item["text"], "start": remap_time(item["start"]), "end": remap_time(item["end"])}
+            for item in rough_cut_json
+        ]
 
     # --------------------- Helpers ---------------------
     def _prepare_output_directory(self, node_state: NodeState, inputs: Dict[str, Any]) -> Path:

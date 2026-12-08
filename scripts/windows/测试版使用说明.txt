@@ -1,0 +1,21 @@
+﻿aigc-tool-plus Windows 便携版
+
+运行环境为 Windows 10 或 11（64 位）。完整解压到自己有写入权限的文件夹，双击 aigc-tool-plus.exe。启动后会在默认浏览器打开 http://127.0.0.1:17860/。
+
+包内附带 Python、运行依赖、镜头切分和检索模型、字体等基础资源及 FFmpeg。无需事先安装 Python 或 FFmpeg。建议至少预留 5 GB 磁盘空间，再额外留出素材和成片空间。
+关闭启动窗口或按 Ctrl+C 会停止服务。
+
+开始使用
+1. 打开「模型与服务」，填写自己的 LLM 和 VLM 模型名称、接口地址和 API 密钥。使用云端模型时，电脑需要联网。
+2. 新建项目，在「项目素材」上传图片和视频。
+3. 在「AI 剪辑」输入剪辑要求，完成后在「成片」预览或下载。
+4. 配音可选。使用百炼时，可在「TTS 配音」填 qwen-audio-3.1-tts-flash 或 qwen3-tts-flash、对应地区的接口地址和自己的 API 密钥。百炼北京公共地址为 https://dashscope.aliyuncs.com/compatible-mode/v1。
+5. 本地 Qwen3-TTS 需单独安装和启动。首次使用本地语音识别的口播粗剪可能下载语音识别模型。
+
+更新前请备份 app\outputs 和 app\.storyline 中的项目及剪辑缓存。分享给其他人时请发原始 ZIP。
+若启动失败，查看启动窗口提示及 app\logs 下的日志。转发日志前请检查其中是否含敏感信息。
+
+模型与基础资源来自 FireRed-OpenStoryline 发布的资源包。
+FFmpeg 9.0.2 使用 Gyan 的 Windows Essentials 构建，许可证和 FFmpeg 源码附在 app\tools\ffmpeg。
+FFmpeg 构建来源 https://www.gyan.dev/ffmpeg/builds/
+FireRed-OpenStoryline https://github.com/FireRedTeam/FireRed-OpenStoryline

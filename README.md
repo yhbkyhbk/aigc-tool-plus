@@ -56,6 +56,18 @@ HOST=127.0.0.1 bash run.sh
 
 With both services running, open [http://127.0.0.1:7860/](http://127.0.0.1:7860/). The editing tool server defaults to `127.0.0.1:8001/mcp`.
 
+### Portable Windows test build
+
+Share the generated `aigc-tool-plus-windows-x64.zip` with testers. After extracting it in full, double-click `aigc-tool-plus.exe` to open the app in the default browser. The package includes Python, the editing models, basic resources, and FFmpeg. Testers supply their own LLM and VLM settings. Local Qwen3-TTS runs as a separate service with its own dependencies.
+
+Prepare `models.zip` and `resource.zip` from the upstream resource downloads, Gyan's `ffmpeg-9.0.2-essentials_build.zip`, and the matching `ffmpeg-9.0.2.tar.xz` source archive in `tmp` (or pass `--assets-dir`). Build from the repository root with the project dependencies installed in a Windows x64 Python 3.11 virtual environment.
+
+```powershell
+.\.venv\Scripts\python.exe scripts/windows/build.py
+```
+
+The ZIP and its SHA-256 digest are written to `dist/`.
+
 ## Make your first edit
 
 1. In **模型与服务** (Models and services), enter the model name, base URL, and API key for the LLM and VLM. The LLM handles instructions, planning, and copy. The VLM analyzes images and sampled video frames. Both use OpenAI-compatible Chat Completions endpoints, and the VLM must accept images.

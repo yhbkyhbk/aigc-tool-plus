@@ -56,6 +56,18 @@ HOST=127.0.0.1 bash run.sh
 
 保持服务运行，浏览器打开 [http://127.0.0.1:7860/](http://127.0.0.1:7860/)。剪辑工具服务默认使用 `127.0.0.1:8001/mcp`。
 
+### Windows 便携测试版
+
+将打包生成的 `aigc-tool-plus-windows-x64.zip` 发给测试者。完整解压后双击 `aigc-tool-plus.exe`，应用会在默认浏览器打开。包内附带 Python、剪辑模型、基础资源和 FFmpeg。测试者需填写自己的 LLM 和 VLM 配置。使用本地 Qwen3-TTS 时，需单独安装和启动配音服务。
+
+将上游 `models.zip`、`resource.zip`、Gyan 的 `ffmpeg-9.0.2-essentials_build.zip` 和对应的 FFmpeg 源码 `ffmpeg-9.0.2.tar.xz` 放入 `tmp`，也可用 `--assets-dir` 指定目录。在已安装项目依赖的 Windows x64 Python 3.11 虚拟环境中，从仓库根目录构建。
+
+```powershell
+.\.venv\Scripts\python.exe scripts/windows/build.py
+```
+
+测试包和 SHA-256 校验文件生成在 `dist/`。请分享生成的 ZIP。
+
 ## 第一次剪辑
 
 1. 打开「模型与服务」，分别填写 LLM 和 VLM 的模型名称、接口地址、API 密钥。LLM 负责理解指令、规划和文案，VLM 负责分析图片与视频采样画面。两者都使用兼容 OpenAI Chat Completions 的接口，VLM 所用模型还须支持图片输入。

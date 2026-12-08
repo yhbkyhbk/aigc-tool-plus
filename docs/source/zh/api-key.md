@@ -6,9 +6,15 @@
 | --- | --- | --- |
 | LLM 模型 | 理解剪辑要求、调用剪辑工具、生成文案 | 使用兼容 OpenAI Chat Completions 且支持工具调用的模型。填写服务商的 API 基础 URL。 |
 | VLM 模型 | 描述图片和视频抽帧 | 使用兼容 OpenAI Chat Completions 且支持图片输入的模型。若一个模型同时满足两项要求，可在两栏填写同一组配置。 |
-| TTS 配音 | 需要旁白时合成语音 | 填写可用的语音模型名称、语音接口地址和密钥。当前适配包括 MiniMax、302.AI 及兼容语音接口。 |
+| TTS 配音 | 需要旁白时合成语音 | 填写可用的语音模型名称、语音接口地址和密钥。当前适配包括百炼 Qwen3-TTS、MiniMax、302.AI 及兼容语音接口。 |
 | AI 转场 | 按需在两个镜头间生成转场视频 | 填写服务商支持的模型名称、接口地址和密钥。当前支持阿里万相和 MiniMax 海螺的请求格式。 |
 | Pexels 素材搜索 | 搜索在线图片和视频 | 只需填写 [Pexels API](https://www.pexels.com/api/) 的密钥。使用本地素材剪辑可以留空。 |
+
+## 百炼配音
+
+在「TTS 配音」填入模型名 `qwen-audio-3.1-tts-flash` 或 `qwen3-tts-flash`、百炼 API 密钥和对应区域的接口地址。中国内地可填 `https://dashscope.aliyuncs.com/compatible-mode/v1`，项目会按模型选择语音合成接口。两款模型的默认音色分别为龙安欢和 Cherry。
+
+如果本机的 LLM 已配置为百炼北京公共接口，并且通过 `DASHSCOPE_API_KEY` 环境变量提供密钥，TTS 配音栏的密钥返回 HTTP 401 时，会尝试使用该环境变量的密钥。生成结果会提示使用了本机密钥。
 
 ## 服务端配置
 

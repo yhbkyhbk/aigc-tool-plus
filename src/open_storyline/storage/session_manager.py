@@ -6,9 +6,10 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from open_storyline.utils.logging import get_logger
-from src.open_storyline.storage.agent_memory import ArtifactStore
+from open_storyline.storage.agent_memory import ArtifactStore
 
 logger = get_logger(__name__)
+SESSION_STATE_FILENAME = "session_state.json"
 
 
 class SessionLifecycleManager:
@@ -126,7 +127,12 @@ class SessionLifecycleManager:
             return
 
         def artifact_filter(p: Path) -> bool:
-            return p.is_dir() and self._is_valid_session_id(p.name)
+            return (
+                p.is_dir()
+                and not p.is_symlink()
+                and self._is_valid_session_id(p.name)
+                and not (self.artifacts_root / p.name / SESSION_STATE_FILENAME).is_file()
+            )
 
         try:
             self._is_cleaning = True

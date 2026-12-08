@@ -3,6 +3,8 @@ import tempfile
 import time
 import uuid
 import asyncio
+from contextlib import suppress
+from threading import Event
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import json
@@ -83,7 +85,6 @@ SUBCLIP_END_SAFETY_MARGIN_S = 1e-3 #
 # Encoding
 VIDEO_CODEC: str = "libx264"
 AUDIO_CODEC: str = "aac"
-FFMPEG_PARAMS: list[str] = ["-preset", "veryfast", "-crf", "23", "-threads", "0"]
 TEMP_DIRECTORY_PREFIX: str = "render_video_"
 TEMP_AUDIO_FILENAME: str = "temp-audio.m4a"
 
@@ -776,9 +777,11 @@ class RenderVideoPipeline:
         subtitle_renderer = PillowSubtitleRenderer(font_path=font_path)
         audio_composer = AudioTrackComposer(cache=cache)
 
-        temp_dir = tempfile.mkdtemp(prefix=TEMP_DIRECTORY_PREFIX)
+        temp_dir = tempfile.TemporaryDirectory(prefix=TEMP_DIRECTORY_PREFIX, dir=outputs_dir)
         output_name = f"output_{uuid.uuid4().hex[:8]}_{int(time.time() * 1000)}.mp4"
-        output_path = str((outputs_dir / output_name).resolve())
+        output_file = (outputs_dir / output_name).resolve()
+        output_path = str(output_file)
+        temporary_video = Path(temp_dir.name) / output_name
 
         clips_to_close: List[Any] = []
         subtitle_clips: List[Any] = []
@@ -827,8 +830,11 @@ class RenderVideoPipeline:
                 final_clip = final_clip.with_audio(final_audio)
 
             loop = asyncio.get_running_loop()
+            cancelled = Event()
 
             def report(progress: float, total: float | None, message: str | None):
+                if cancelled.is_set():
+                    raise InterruptedError("Video render cancelled")
                 asyncio.run_coroutine_threadsafe(
                     node_state.mcp_ctx.report_progress(progress, total, message),
                     loop,
@@ -836,19 +842,25 @@ class RenderVideoPipeline:
 
             logger = MCPMoviePyLogger(report)
             
-            FFMPEG_PARAMS[3] = f"{crf}" # set crf (video quality setting), default is 23 (medium quality)
-
-            await asyncio.to_thread(
+            write_task = asyncio.create_task(asyncio.to_thread(
                 final_clip.write_videofile,
-                output_path,
+                str(temporary_video),
                 codec=VIDEO_CODEC,
                 audio_codec=AUDIO_CODEC,
-                temp_audiofile=os.path.join(temp_dir, TEMP_AUDIO_FILENAME),
+                temp_audiofile=str(Path(temp_dir.name) / TEMP_AUDIO_FILENAME),
                 remove_temp=True,
                 fps=output_fps,
-                ffmpeg_params=FFMPEG_PARAMS,
+                ffmpeg_params=["-preset", "veryfast", "-crf", str(crf), "-threads", "0"],
                 logger=logger,
-            )
+            ))
+            try:
+                await asyncio.shield(write_task)
+            except asyncio.CancelledError:
+                cancelled.set()
+                with suppress(Exception):
+                    await asyncio.shield(write_task)
+                raise
+            temporary_video.replace(output_file)
 
             node_state.node_summary.info_for_user(
                 f"Video generated successfully, duration: {final_duration_s} seconds, path: {output_path}",
@@ -871,6 +883,7 @@ class RenderVideoPipeline:
             close_quietly(base_clip)
             close_quietly(final_clip)
             cache.close()
+            temp_dir.cleanup()
 
     @staticmethod
     def _final_duration_seconds(video_items: List[Dict[str, Any]]) -> float:
